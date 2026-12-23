@@ -9,6 +9,8 @@
 - UI: Compose 대신 **ViewBinding + XML** (4GB RAM 태블릿에서 메모리·초기화 부담 최소화)
 - 지도: **MapLibre GL Android 11.8.0**
 
+> **저장소 반영 참고** — GitHub App에 `workflows` 쓰기 권한이 없어 루트 `.github/workflows/build-apk.yml` 교체는 `refusing to allow a GitHub App to create or update workflow ... without workflows permission` 오류로 거부됐습니다. 대신 원격 저장소의 기존 워크플로가 `android/`를 빌드하므로, 최신 소스를 `android/`에도 동일하게 미러링해 **Actions 빌드 성공과 `AriaNav-debug-apk` Artifact 생성까지 확인**했습니다. `android-project/`가 원본이고, 개선된 워크플로 파일은 `android-project/.github/workflows/build-apk.yml`과 이 zip 안에 들어 있습니다. `workflows` 권한이 부여되면 루트 워크플로만 이 파일로 교체하면 됩니다.
+
 ## 1. 기존 프로젝트에서 고친 점
 
 | 문제 | 수정 내용 |
