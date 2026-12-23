@@ -112,8 +112,8 @@ android-project/
 - **`lintDebug` 성공 (1.2.0)**: 오류 0건 (한국어 하드코딩 문자열·미사용 리소스 등 경고만 남음)
 - **v1.2.0 API 실호출 확인(curl)**: Photon `강남역`/`주유소`/`기흥동탄IC` 응답 파싱 정상, Nominatim `화성시 기산동` 좌표(37.2208, 127.0475) 정상, OSRM 화성 기산동(37.2055, 127.0330)→수원역(37.2658, 126.9997) 응답 `code=Ok`·9.02km·175개 폴리라인 좌표·15개 step 정상, FOSSGIS 백업 라우터 응답 `code=Ok` 확인. Overpass는 확인 시점에 공개 서버가 일시 과부하(502/타임아웃)여서 여러 미러 순차 시도 구조로 두었고, 정상 응답 시 쿼리 문법이 동작함을 확인했습니다.
 - **보안 확인**: 소스·리소스·gradle 파일에 API 키/String 하드코딩 없음, AI 키는 `AppPreferences`→`ApiKeyCipher`(Android Keystore AES-256-GCM) 암호문만 저장
-- **GitHub Actions 성공 (1.2.0)**: 커밋 `9acc33bafff5c7d2562c5030aea9071563a2a9e3` 푸시 후 `Build Android APK` 워크플로 성공(실행 URL `https://github.com/gyeongseok54-alt/K7-Premier-NAV/actions/runs/51339592477`), `AriaNav-debug-apk` Artifact(약 21.9 MB zip, 만료 전) 생성 확인. 루트 `.github/workflows/build-apk.yml`은 수정하지 않았고 `android/` 미러가 빌드됐습니다.
-- **APK SHA-256 (로컬 빌드 `AriaNav-debug.apk`)**: `d0d393907a0317872f1a507560ce8de537c0edd1772a40a9f0638d8050aa0f65`
+- **GitHub Actions 성공 (1.2.0)**: 커밋 `a563384babbe5b17dba1e83bff173071ff43244f` 푸시 후 `Build Android APK` 워크플로 성공(실행 URL `https://github.com/gyeongseok54-alt/K7-Premier-NAV/actions/runs/51340235432`), `AriaNav-debug-apk` Artifact(약 21.9 MB zip, 만료 전) 생성 확인. 루트 `.github/workflows/build-apk.yml`은 수정하지 않았고 `android/` 미러가 빌드됐습니다.
+- **APK SHA-256 (로컬 빌드 `AriaNav-debug.apk`)**: `cdec094ed991f27ee16eeb98e407558de8a7d97c457ceea610075b4a85d0f77f`
 - 이미지·문서용 파일 위치:
   - `projects/aria-nav/AriaNav-debug.apk`
   - `projects/aria-nav/AriaNav_Android_Project.zip`
