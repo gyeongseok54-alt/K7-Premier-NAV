@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,20 +22,29 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
+import com.example.arianav.AriaApplication
 import com.example.arianav.BuildConfig
 import com.example.arianav.R
 import com.example.arianav.data.AppPreferences
 import com.example.arianav.data.SavedPlace
 import com.example.arianav.databinding.ActivitySettingsBinding
 import com.example.arianav.service.AriaWakeService
+import com.example.arianav.voice.AriaLlmClient
+import com.example.arianav.voice.LlmProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var b: ActivitySettingsBinding
     private lateinit var prefs: AppPreferences
+    private lateinit var llmClient: AriaLlmClient
     private var updatingUi = false
     private var pendingWakeEnable = false
+    private var llmTestJob: Job? = null
+    private var lastSpinnerProviderId: String = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -58,18 +69,27 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        b = ActivitySettingsBinding.inflate(layoutInflater)
-        setContentView(b.root)
-        prefs = AppPreferences(this)
+        try {
+            b = ActivitySettingsBinding.inflate(layoutInflater)
+            setContentView(b.root)
+            prefs = AppPreferences(this)
+            llmClient = AriaLlmClient(prefs)
 
-        setupWindow()
-        setupListeners()
-        bindValues()
-        updatePermissionSummary()
-        updateWakeStatus()
-        renderFavorites()
-        updateRecentsCount()
-        b.versionText.text = "아리아 내비 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n패키지: com.example.arianav\nAndroid SDK 35 / 최소 26 (Android 8.0)"
+            setupWindow()
+            setupLlmSpinner()
+            setupListeners()
+            bindValues()
+            updatePermissionSummary()
+            updateWakeStatus()
+            renderFavorites()
+            updateRecentsCount()
+            b.versionText.text = "아리아 내비 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n패키지: com.example.arianav\nAndroid SDK 35 / 최소 26 (Android 8.0)"
+        } catch (t: Throwable) {
+            // Never crash the app because of the settings screen.
+            AriaApplication.recordStartupError(this, t, "SettingsActivity 시작 실패")
+            Toast.makeText(this, "설정 화면을 열지 못했습니다: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
     private fun setupWindow() {
@@ -86,11 +106,15 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        bindValues()
-        updatePermissionSummary()
-        updateWakeStatus()
-        renderFavorites()
-        updateRecentsCount()
+        try {
+            if (!::b.isInitialized) return
+            bindValues()
+            updatePermissionSummary()
+            updateWakeStatus()
+            renderFavorites()
+            updateRecentsCount()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun bindValues() {
@@ -103,7 +127,96 @@ class SettingsActivity : AppCompatActivity() {
         b.switchNight.isChecked = prefs.nightMode
         b.seekMapZoom.progress = (prefs.mapZoom - 10).coerceIn(0, 9)
         b.mapZoomValue.text = "${prefs.mapZoom}단계"
+        bindLlmValues()
         updatingUi = false
+    }
+
+    private fun setupLlmSpinner() {
+        updatingUi = true
+        val providers = LlmProvider.entries
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, providers.map { it.label })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        b.spinnerLlmProvider.adapter = adapter
+        updatingUi = false
+    }
+
+    private fun bindLlmValues() {
+        val providers = LlmProvider.entries
+        val provider = LlmProvider.fromId(prefs.llmProvider)
+        lastSpinnerProviderId = provider.id
+        b.spinnerLlmProvider.setSelection(providers.indexOf(provider).coerceAtLeast(0))
+        b.editLlmBaseUrl.setText(prefs.llmBaseUrl.ifBlank { provider.defaultBaseUrl })
+        b.editLlmModel.setText(prefs.llmModel.ifBlank { provider.defaultModel })
+        b.editLlmApiKey.setText("")
+        b.switchLlmEnabled.isChecked = prefs.llmEnabled
+        b.switchLlmFallback.isChecked = prefs.llmFallbackToLocal
+        updateLlmKeyStatus()
+    }
+
+    private fun updateLlmKeyStatus() {
+        val hasKey = try {
+            prefs.hasLlmApiKey
+        } catch (_: Throwable) {
+            false
+        }
+        b.llmKeyStatusText.text = if (hasKey) "API 키: 저장됨 (기기에 암호화 보관, 화면에 표시하지 않음)" else "API 키: 없음"
+    }
+
+    private fun setLlmStatus(text: String, isError: Boolean) {
+        b.llmStatusText.text = text
+        b.llmStatusText.setTextColor(
+            ContextCompat.getColor(this, if (isError) R.color.red_500 else R.color.text_secondary)
+        )
+    }
+
+    private fun candidateEndpoint(provider: LlmProvider, rawUrl: String): String? {
+        val raw = rawUrl.trim().ifBlank { provider.defaultBaseUrl }.trimEnd('/')
+        if (raw.isEmpty()) return null
+        return if (raw.endsWith("/chat/completions", ignoreCase = true)) raw else "$raw/chat/completions"
+    }
+
+    /** Persists the AI settings shown on screen. Returns false when required values are invalid. */
+    private fun saveLlmSettings(showToast: Boolean, fromTest: Boolean = false): Boolean {
+        val providers = LlmProvider.entries
+        val provider = providers.getOrElse(b.spinnerLlmProvider.selectedItemPosition) { LlmProvider.OPENAI }
+        val rawUrl = b.editLlmBaseUrl.text?.toString()?.trim().orEmpty()
+        val modelInput = b.editLlmModel.text?.toString()?.trim().orEmpty()
+        val keyInput = b.editLlmApiKey.text?.toString()?.trim().orEmpty()
+        val enabled = b.switchLlmEnabled.isChecked
+        val url = rawUrl.ifBlank { provider.defaultBaseUrl }
+        val model = modelInput.ifBlank { provider.defaultModel }
+
+        prefs.llmEnabled = enabled
+        prefs.llmProvider = provider.id
+        prefs.llmBaseUrl = url
+        prefs.llmModel = model
+        prefs.llmFallbackToLocal = b.switchLlmFallback.isChecked
+        if (keyInput.isNotEmpty()) {
+            prefs.llmApiKey = keyInput
+            b.editLlmApiKey.setText("")
+        }
+        updateLlmKeyStatus()
+
+        if (enabled || fromTest) {
+            val endpoint = candidateEndpoint(provider, url)
+            llmClient.endpointProblem(endpoint)?.let {
+                setLlmStatus(it, isError = true)
+                return false
+            }
+            if (model.isBlank()) {
+                setLlmStatus("모델명을 입력하세요. (예: gpt-4o-mini, gemini-2.0-flash)", isError = true)
+                return false
+            }
+            if (!prefs.hasLlmApiKey) {
+                setLlmStatus("API 키가 없습니다. 키를 입력하고 저장하세요.", isError = true)
+                return false
+            }
+        }
+        if (!fromTest) {
+            setLlmStatus("저장했습니다. '연결 테스트'를 눌러 실제 응답을 확인하세요.", isError = false)
+            if (showToast) Toast.makeText(this, "아리아 AI 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
+        }
+        return true
     }
 
     private fun setupListeners() {
@@ -181,6 +294,60 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         b.btnRequestPermissions.setOnClickListener { requestRuntimePermissions() }
+
+        // --- Aria AI (LLM API) ---
+        b.spinnerLlmProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingUi) return
+                val provider = LlmProvider.entries.getOrElse(position) { LlmProvider.OPENAI }
+                // Spinner also fires once on initial layout; only react to a real change.
+                if (provider.id == lastSpinnerProviderId) return
+                lastSpinnerProviderId = provider.id
+                b.editLlmBaseUrl.setText(provider.defaultBaseUrl)
+                b.editLlmModel.setText(provider.defaultModel)
+                setLlmStatus("제공자를 ${provider.label}(으)로 선택했습니다. '저장'을 눌러 적용하세요.", isError = false)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        b.btnLlmSave.setOnClickListener {
+            saveLlmSettings(showToast = true)
+        }
+
+        b.btnLlmTest.setOnClickListener {
+            if (!saveLlmSettings(showToast = false, fromTest = true)) return@setOnClickListener
+            llmTestJob?.cancel()
+            b.btnLlmTest.isEnabled = false
+            setLlmStatus("연결 테스트 중… (최대 15초)", isError = false)
+            llmTestJob = lifecycleScope.launch {
+                val result = try {
+                    llmClient.testConnection()
+                } catch (t: Throwable) {
+                    com.example.arianav.voice.LlmConnectionResult(false, "테스트 오류: ${t.javaClass.simpleName}", 0L)
+                }
+                b.btnLlmTest.isEnabled = true
+                setLlmStatus(result.message, isError = !result.success)
+            }
+        }
+
+        b.btnLlmDeleteKey.setOnClickListener {
+            prefs.clearLlmApiKey()
+            b.editLlmApiKey.setText("")
+            updateLlmKeyStatus()
+            setLlmStatus("저장된 API 키를 삭제했습니다. 이제 AI 호출은 하지 않습니다.", isError = false)
+            Toast.makeText(this, "API 키를 삭제했습니다.", Toast.LENGTH_SHORT).show()
+        }
+
+        b.switchLlmEnabled.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.llmEnabled = checked
+        }
+
+        b.switchLlmFallback.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.llmFallbackToLocal = checked
+        }
     }
 
     private fun setWakeSwitchSilently(value: Boolean) {
@@ -210,10 +377,10 @@ class SettingsActivity : AppCompatActivity() {
                 this,
                 Intent(this, AriaWakeService::class.java).setAction(AriaWakeService.ACTION_START)
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             prefs.wakeEnabled = false
             setWakeSwitchSilently(false)
-            Toast.makeText(this, "상시 듣기 서비스를 시작하지 못했습니다: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "상시 듣기 서비스를 시작하지 못했습니다: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
         }
     }
 

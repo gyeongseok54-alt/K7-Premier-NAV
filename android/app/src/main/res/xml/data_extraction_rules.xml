@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exclude app-private preferences (which hold the encrypted LLM API key) from backup/transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="aria_nav_prefs.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="aria_nav_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>

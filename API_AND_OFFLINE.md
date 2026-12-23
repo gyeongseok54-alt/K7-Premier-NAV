@@ -79,24 +79,87 @@
 - **오프라인 경로 탐색 미구현**: 경로는 OSRM 온라인 요청으로 계산합니다. 오프라인에서 지도 표시·확대는 가능하지만, 목적지 검색과 경로 안내는 인터넷이 필요합니다. 오프라인 라우팅을 추가하려면 OSRM/Valhalla의 한국 그래프를 기기에 넣고 로컬 HTTP/네이티브 엔진을 붙이는 별도 작업이 필요하며, APK 크기가 크게 늘어납니다.
 - 오프라인 타일은 MapLibre가 앱 전용 저장소에 보관하며, **삭제** 시 해당 권역의 다운로드분만 제거합니다.
 
-## 5. AI API 확장 방법 (현재 미연결)
+## 5. 아리아 AI (LLM API) 연동 — 1.1.0부터 연결됨
 
-현재 `AriaAssistant`는 `SpeechRecognizer` 결과를 `AriaCommandParser`(규칙 기반)에 넣어 13종 명령으로 분류합니다. LLM을 붙일 때는 다음 구조를 권장합니다.
+1.0.0까지는 규칙 파서만 사용했습니다. 1.1.0부터 **사용자가 앱 설정 화면에 직접 입력한 API 키**로 OpenAI 호환 Chat Completions API를 호출하는 선택 기능이 들어 있습니다. 앱 소스·리소스·BuildConfig·gradle.properties에는 키를 전혀 넣지 않습니다.
 
-1. **클라이언트에 API 키를 넣지 마세요.** APK는 디컴파일 가능하므로 OpenAI/Google/Anthropic 키를 BuildConfig·리소스에 넣으면 유출됩니다. 자체 백엔드(Cloudflare Worker, Firebase Functions, 작은 Node/FastAPI 서버)를 두고 앱은 그 프록시만 호출합니다.
-2. `VoiceCommand` 스키마에 맞춘 JSON 출력을 요청합니다.
-   ```json
-   {
-     "intent": "nearby|destination|home|work|start_nav|stop_nav|zoom_in|zoom_out|set_3d|set_2d|start_sim|stop_sim|where_am_i|unknown",
-     "query": "강남역",
-     "category": "fuel|parking|restaurant|cafe|convenience|null"
-   }
-   ```
-3. `AriaCommandParser.parse()`가 `Unknown`을 반환할 때만 프록시에 전송하고, 응답 JSON을 `VoiceCommand`로 변환합니다. 또는 “현재 상황(속도·남은 거리·다음 회전)을 1문장으로 요약” 같은 자유 질의에만 LLM을 사용해 기존 내비게이션 로직을 덮어쓰지 않게 합니다.
-4. 프록시에서 한국어 응답 길이를 1~2문장으로 제한하고, 위치 좌표·연락처 등 불필요한 개인정보를 프롬프트에 넣지 않습니다. 요청 타임아웃(예: 4초)과 실패 시 규칙 파서/기본 TTS로 폴백합니다.
-5. 프로바이더 예시(프록시 서버에서만 키 사용): OpenAI Responses API, Google Gemini API, Anthropic Messages API. 프로토콜·요금·지역 지원은 별도 확인이 필요하며, 현재 앱에는 어떤 LLM 요청 코드도 포함되어 있지 않습니다.
+### 5.1 지원 제공자와 기본값
 
-## 6. 이 환경에서 실제로 확인한 것 / 못 한 것
+| 제공자 (스피너) | 엔드포인트 (기본값) | 기본 모델 | 인증 |
+|---|---|---|---|
+| OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` | `Authorization: Bearer <key>` |
+| Google Gemini (OpenAI 호환) | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `gemini-2.0-flash` | `Authorization: Bearer <key>` |
+| 직접 입력 (OpenAI 호환) | 사용자 입력 (Groq·OpenRouter·Together·Ollama 등) | 사용자 입력 | `Authorization: Bearer <key>` |
 
-- **확인함**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging` 패키지/버전/SDK, `lintDebug` 오류 0건, 위 지도·Photon·Nominatim·OSRM URL의 HTTP 200.
-- **확인 못 함**: SM-P610 또는 에뮬레이터 설치·실행, MapLibre 타일 렌더링, 오프라인 다운로드 완료, TTS/SpeechRecognizer 실제 음성, GPS 실주행, Overpass 실호출 응답 파싱 결과. 실기기 체크리스트는 `README.md`를 참고하세요.
+- 직접 입력은 base URL만 넣어도 `/chat/completions`를 붙여 호출합니다(이미 전체 경로면 그대로 사용).
+- **보안상 HTTPS만 허용**하며, 기기 내부 루프백(`localhost`, `127.0.0.1`)만 HTTP를 허용합니다(`res/xml/network_security_config.xml`). 같은 Wi‑Fi의 PC에서 도는 `http://192.168.x.x:11434` Ollama는 차단됩니다 — HTTPS 리버스 프록시/터널을 쓰거나, 키가 필요 없는 로컬 서버라도 임의 문자열을 키로 입력하세요(키가 비어 있으면 AI 호출을 하지 않음).
+- 요청 타임아웃: 연결 10초, 응답 15초. 실패하면 한국어 오류를 표시/안내하고, `실패 시 로컬 명령으로 폴백`이 켜져 있으면 규칙 파서 결과로 처리합니다.
+- HTTP 오류 안내: 401 키 오류, 403 권한/결제/지역 제한, 404 URL·모델 오류, 429 한도/크레딧 초과, 5xx 서버 오류, 네트워크·타임아웃 오류. 401/403 응답 본문은 키 일부가 섞일 수 있어 표시하지 않습니다.
+
+### 5.2 설정 방법 (설정 → 아리아 AI (LLM API) 설정)
+
+1. **AI 사용** 토글 ON.
+2. **제공자** 선택 → 엔드포인트 URL·모델명이 자동으로 채워집니다(직접 입력은 빈 칸).
+3. 필요하면 URL·모델명을 수정하고 **API 키** 입력 → **저장**.
+4. **연결 테스트**: 실제로 짧은 테스트 요청을 보내 성공/실패 이유와 응답 시간(ms)을 표시합니다(토글 OFF여도 테스트 가능).
+5. **키 삭제**: 저장된 키를 지웁니다. 키 입력 칸은 저장 후 비워지고, 저장된 키는 다시 화면에 표시하지 않습니다.
+
+### 5.3 키 저장·보안
+
+- 키는 기기 내부 `AppPreferences`(`aria_nav_prefs`)에 **Android Keystore AES-256-GCM**으로 암호화한 암호문만 저장합니다(`data/ApiKeyCipher.kt`, 별칭 `aria_nav_llm_api_key_v1`). 평문 키는 디스크·로그·BuildConfig·리소스에 남지 않습니다.
+- `AndroidManifest.xml`에 `android:allowBackup="false"`, `dataExtractionRules`, `fullBackupContent`로 앱 데이터 백업/기기 이전에서 `aria_nav_prefs.xml`을 제외했습니다.
+- API 키는 사용자가 고른 엔드포인트의 Authorization 헤더로만 전송됩니다. 발화 내용과 현재 상태 컨텍스트(위치 좌표 소수 4자리, 목적지 이름·주소, 주행 상태, 남은 거리·시간, 3D/2D, 집/회사 설정 여부, 확대 단계)가 그 제공자에게 전송됩니다. 연락처·계정 등은 보내지 않습니다.
+- 앱은 키 값을 로그(logcat)·오류 메시지·화면에 출력하지 않습니다.
+- 요금: OpenAI·Gemini는 계정의 유료/무료 한도에 따릅니다. 호출 시 제공자 요금이 발생할 수 있으며 앱은 비용을 표시하지 않습니다. 무료 사용을 원하면 Groq·OpenRouter 무료 모델이나 로컬 Ollama(HTTPS 터널)를 직접 입력으로 쓰세요.
+
+### 5.4 하이브리드 라우팅
+
+- `AriaCommandParser`가 인식하는 명확한 단축 명령(집/회사, 주변 카테고리, 목적지 설정, 경로 안내 시작/종료, 확대/축소, 3D/2D, 모의주행 시작/종료, 현재 위치 — 13종)은 **기기 내부에서 즉시 실행**(0원, 네트워크 없음)합니다.
+- `AI 사용 ON && 키 저장됨`이고 발화가 규칙으로 해석되지 않거나(Unknown) 두 동작을 이어 말한 복합 요청(…하고/한 후/하면서/그리고 등)이면 `AriaLlmClient.ask()`로 보냅니다. 응답 `reply`는 카드와 TTS로 읽고, `action`을 실제 앱 동작으로 실행합니다.
+- 카드: 화면 상단(빠른 칩 아래)에 `[AI 답변 중...]` → 응답 후 `아리아 · AI` + 짧은 reply 표시(9초 뒤 자동 숨김, X로 닫기). 상태 알약에도 `AI 답변 중...` 표시.
+
+### 5.5 JSON 액션 스키마
+
+시스템 프롬프트는 LLM에 JSON 객체 하나만 출력하도록 지시합니다.
+
+```json
+{"reply": "한국어 1~2문장(80자 이내)", "action": "none", "query": "선택"}
+```
+
+| action | 앱 동작 | query |
+|---|---|---|
+| `none` | reply만 말함 | — |
+| `search` | 검색 패널을 열고 결과 목록 표시 | 검색어 |
+| `navigate` | 검색 후 첫 결과로 경로 계산(안내 준비) | 검색어 |
+| `nearby` | 반경 4km 주변 검색 | 주유소/주차장/음식점/카페/편의점 |
+| `start_sim` / `stop_sim` | 모의주행 시작(경로 있을 때) / 종료 | — |
+| `zoom_in` / `zoom_out` | 지도 확대/축소 | — |
+| `mode_3d` / `mode_2d` | 3D/2D 전환 | — |
+| `go_home` / `go_work` | 집/회사로 경로 계산(미설정이면 검색 패널로 등록 유도) | — |
+| `current_location` | 현재 위치 갱신(주소 요약 캐시) | — |
+| `stop_nav` | 경로 안내 종료 | — |
+
+- 허용되지 않은 action 문자열은 `none`으로 처리합니다. JSON 파싱 실패·코드 펜스(```)로 감싼 응답은 펜스를 벗기거나 일반 텍스트 전체를 `reply`로 읽어 줍니다.
+- 시스템 프롬프트에 현재 상태 컨텍스트(현재 위치/주소 요약, 주행 상태, 활성 목적지·남은 거리·시간, 경로 계산 여부, 3D/2D, 집/회사 저장 여부, 확대 단계)를 함께 보냅니다.
+
+### 5.6 실기기 미검증
+
+- 이 환경에는 API 키도, SM-P610/에뮬레이터도 없어 **실제 LLM 응답 호출·TTS 재생·연결 테스트 UI는 검증하지 못했습니다.** 컴파일·Gradle `assembleDebug`·`lintDebug` 통과와 파싱 로직 정적 검토까지만 확인했습니다.
+- 각 제공자 API의 실제 응답 형식·모델명(예: `gemini-2.0-flash` 제공 여부)·요금 정책은 실기기에서 `연결 테스트`로 확인해야 합니다.
+
+## 6. 시작 안정성 (1.1.0) — v1.0.0 실행 즉시 종료 대응
+
+v1.0.0이 SM-P610에서 설치 후 켜자마자 종료된다는 피드백을 받아 시작 경로를 감사했습니다.
+
+- **가장 유력한 원인(코드 분석 기반 추정)**: `MapLibre.getInstance()`/`MapView` 초기화 시 네이티브 라이브러리 로드 실패. MapLibre 11.8.0의 `LibraryLoader.load()`는 `UnsatisfiedLinkError`를 내부에서 삼키고 로그만 남긴 뒤, `MapLibre.getInstance()` 안의 `ConnectivityReceiver.instance` → `NativeConnectivityListener.initialize()`에서 처리되지 않은 `UnsatisfiedLinkError`로 앱이 즉시 종료되는 알려진 문제가 있습니다(maplibre-native #2907, #3839 등). v1.0.0은 `onCreate` 첫 줄에서 `MapLibre.getInstance(this)`를 try/catch 없이 호출해 이 경우 UI도 못 띄우고 종료됩니다. APK의 `.so`는 4 ABI 모두 포함·비압축·4096B 정렬 확인했으므로 정렬 문제는 아닙니다.
+- **수정**: `MapLibre.getInstance()`와 `MapView` `onCreate/onStart/onResume/onPause/onStop/onLowMemory/onDestroy/onSaveInstanceState`, `getMapAsync`·스타일 로드 콜백을 모두 `Throwable` 단위로 감싸고, 실패 시 지도 없이 앱을 계속 사용하도록 배너로 원인을 표시합니다.
+- **크래시 리포터**: `AriaApplication`이 전역 `UncaughtExceptionHandler`로 스택을 `filesDir/last_crash.txt` 및 `getExternalFilesDir(null)/last_crash.txt`에 저장(기기·Android 버전·ABI·앱 버전 포함)하고, 다음 실행 때 다이얼로그로 원문(길게 눌러 선택/복사 버튼)을 보여 줍니다.
+- **자동 안전 모드**: 시작 시 "startup pending" 플래그를 켜고 지도 객체 생성 성공 시 해제합니다. 지도 초기화가 끝나기 전에 프로세스가 사라지면(네이티브 SIGSEGV 등 Java가 잡지 못하는 경우 포함) 다음 실행은 안전 모드로 열립니다(지도 엔진 건너뜀). 배너의 **정상 모드로 다시 시작** 버튼으로 다시 시도합니다. 레이아웃 인플레이션 자체가 실패하면 최소 비상 화면(오류 원문·다시 시도·안전 모드·복사)을 표시합니다.
+- TTS(`GuidanceSpeaker`는 엔진 생성 실패 시 무음으로 계속), `SpeechRecognizer`(`AriaAssistant`), `SettingsActivity`, `OfflineMapActivity` 초기화도 각각 `Throwable`로 보호해 한 기능이 실패해도 앱 전체가 종료되지 않습니다.
+- `android:enableOnBackInvokedCallback="true"`(Android 13 예측 뒤로가기)는 사용하지 않는 기능이라 제거해 기기별 호환 위험을 줄였습니다. `android:hardwareAccelerated="true"` 명시. 포그라운드 서비스 시작은 사용자 설정으로 상시 듣기를 켠 경우에만 호출되며 try/catch로 보호합니다.
+- **미검증**: 이 환경에는 실기기가 없어 위 방어 조치의 실기기 동작(지도 정상 표시 여부, 크래시 다이얼로그, 안전 모드)은 확인하지 못했습니다. v1.1.0 설치 후에도 종료된다면 `/sdcard/Android/data/com.example.arianav/files/last_crash.txt`(또는 앱 내부 `files/last_crash.txt`)와 `adb logcat -b crash`를 보내 주세요.
+
+## 7. 이 환경에서 실제로 확인한 것 / 못 한 것
+
+- **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, `minSdk 26`, `targetSdk 35`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만), 소스/리소스에 API 키 하드코딩 없음.
+- **확인 못 함**: SM-P610 또는 에뮬레이터 설치·실행, v1.0.0 시작 크래시의 실제 logcat 재현, 실제 LLM API 호출(키 없음), TTS/SpeechRecognizer 실제 음성, GPS 실주행, MapLibre 타일 렌더링·오프라인 다운로드, Overpass 실호출. 실기기 체크리스트는 `README.md`를 참고하세요.

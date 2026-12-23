@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and below backup rules: never back up the preferences file holding the encrypted API key. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="aria_nav_prefs.xml" />
+</full-backup-content>

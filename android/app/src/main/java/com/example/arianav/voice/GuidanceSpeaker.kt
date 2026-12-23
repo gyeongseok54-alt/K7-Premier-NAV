@@ -5,16 +5,19 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.example.arianav.data.AppPreferences
-import com.example.arianav.util.GeoMath
 import java.util.Locale
 
-/** Korean TTS guidance with volume preference and repeat cooldowns. */
+/**
+ * Korean TTS guidance with volume preference and repeat cooldowns.
+ * TTS engine creation is fully guarded: if the device has no working engine the app keeps
+ * running and voice output is simply skipped.
+ */
 class GuidanceSpeaker(
     context: Context,
     private val prefs: AppPreferences
 ) : TextToSpeech.OnInitListener {
 
-    private val tts = TextToSpeech(context.applicationContext, this)
+    private var tts: TextToSpeech? = null
     private var ready = false
     private var pending: String? = null
     private var pendingInterrupt = true
@@ -23,20 +26,35 @@ class GuidanceSpeaker(
     private val recentByKey = mutableMapOf<String, Long>()
 
     init {
-        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {}
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {}
-        })
+        try {
+            val engine = TextToSpeech(context.applicationContext, this)
+            tts = engine
+            try {
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {}
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {}
+                })
+            } catch (_: Throwable) {
+            }
+        } catch (_: Throwable) {
+            tts = null
+            ready = false
+        }
     }
 
     override fun onInit(status: Int) {
+        val engine = tts ?: return
         if (status == TextToSpeech.SUCCESS) {
-            val result = tts.setLanguage(Locale.KOREAN)
-            ready = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-            tts.setSpeechRate(1.03f)
-            tts.setPitch(1.0f)
+            try {
+                val result = engine.setLanguage(Locale.KOREAN)
+                ready = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
+                engine.setSpeechRate(1.03f)
+                engine.setPitch(1.0f)
+            } catch (_: Throwable) {
+                ready = false
+            }
             pending?.let {
                 val message = it
                 val interrupt = pendingInterrupt
@@ -63,6 +81,7 @@ class GuidanceSpeaker(
         keyCooldownMs: Long = 12_000L
     ) {
         if (message.isBlank() || !prefs.voiceEnabled || prefs.voiceVolume <= 0) return
+        val engine = tts ?: return
         val now = System.currentTimeMillis()
         if (key != null) {
             val last = recentByKey[key] ?: 0L
@@ -77,15 +96,18 @@ class GuidanceSpeaker(
             pendingInterrupt = interrupt
             return
         }
-        val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, prefs.voiceVolume / 100f)
+        try {
+            val params = Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, prefs.voiceVolume / 100f)
+            }
+            val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val id = "arianav-$now"
+            lastText = message
+            lastSpokenAt = now
+            if (key != null) recentByKey[key] = now
+            engine.speak(message, mode, params, id)
+        } catch (_: Throwable) {
         }
-        val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        val id = "arianav-${now}"
-        lastText = message
-        lastSpokenAt = now
-        if (key != null) recentByKey[key] = now
-        tts.speak(message, mode, params, id)
     }
 
     fun announceStart(destinationName: String) {
@@ -118,9 +140,11 @@ class GuidanceSpeaker(
 
     fun shutdown() {
         try {
-            tts.stop()
-            tts.shutdown()
-        } catch (_: Exception) {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Throwable) {
         }
+        tts = null
+        ready = false
     }
 }

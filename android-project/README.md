@@ -1,9 +1,9 @@
-# 아리아 내비게이션 (ARIA NAV) — Android 1.0.0
+# 아리아 내비게이션 (ARIA NAV) — Android 1.1.0
 
-삼성 갤럭시 탭 S6 Lite(**SM-P610, RAM 4GB, 1280×800 가로**)에서 실제 설치·실행할 수 있도록 다시 만든 한국형 안드로이드 내비게이션 앱입니다. 기존 `AriaNav_Android_Project.zip`의 빈 보라색 지도 문제를 없애고, 검색·실제 도로 경로·턴바이턴·모의주행·실제 GPS 주행·아리아 음성 명령·오프라인 지도까지 하나의 앱으로 연결했습니다.
+삼성 갤럭시 탭 S6 Lite(**SM-P610, RAM 4GB, 1280×800 가로**)에서 실제 설치·실행할 수 있도록 다시 만든 한국형 안드로이드 내비게이션 앱입니다. 기존 `AriaNav_Android_Project.zip`의 빈 보라색 지도 문제를 없애고, 검색·실제 도로 경로·턴바이턴·모의주행·실제 GPS 주행·아리아 음성 명령·오프라인 지도까지 하나의 앱으로 연결했습니다. **1.1.0**에서는 사용자가 설정에 직접 입력한 API 키로 동작하는 **아리아 AI(LLM API) 하이브리드 모드**와 **시작 크래시 방어/리포터·안전 모드**를 추가했습니다.
 
 - 패키지명: `com.example.arianav` (기존 설치본과 호환되는 패키지명 유지)
-- 버전: `versionCode 2`, `versionName 1.0.0`
+- 버전: `versionCode 3`, `versionName 1.1.0`
 - SDK: `minSdk 26`, `targetSdk 35`, `compileSdk 35`
 - 툴체인: JDK 17, Kotlin 2.0.21, Gradle 8.9, AGP 8.7.3
 - UI: Compose 대신 **ViewBinding + XML** (4GB RAM 태블릿에서 메모리·초기화 부담 최소화)
@@ -31,9 +31,12 @@
 6. **모의주행** — `SimulationEngine`이 실제 경로 폴리라인을 따라 100ms 간격으로 보간 이동. 카메라 추적, 500m/200m/도착 음성 안내, 속도·남은 시간·ETA 갱신.
 7. **실제 GPS 주행** — `NavigationForegroundService` (`foregroundServiceType="location"`), FusedLocation 1초 업데이트, 알림/종료 액션. 폴리라인에서 60m 이상 벗어나면 15초 쿨다운으로 자동 재탐색하고 새 경로를 안내.
 8. **아리아 음성 비서** — 버튼 호출(`SpeechRecognizer`, `ko-KR`)로 집/회사 안내, 가까운 주유소·주차장·음식점·카페·편의점, “목적지 X 설정해줘/…로 안내”, 경로 안내 시작·종료, 확대·축소, 3D/2D, 모의주행 시작·종료, 현재 위치를 처리. `AriaWakeService`는 “아리아” 호출어 상시 듣기 포그라운드 마이크 서비스이며, 기기 제한 시에도 버튼 호출은 항상 동작합니다.
+8-1. **아리아 AI (LLM API, 1.1.0 신규)** — 설정에서 **OpenAI**(`gpt-4o-mini`), **Google Gemini**(`gemini-2.0-flash`, OpenAI 호환 엔드포인트), **직접 입력(OpenAI 호환: Groq/OpenRouter/Together/Ollama 등)** 중 선택. 명확한 13종 단축 명령은 기기 내부에서 무료·즉시 실행하고, 규칙에 없는 자연어 질문·복합 요청만 `AriaLlmClient`(HttpURLConnection, 타임아웃 15초)로 보내 `{"reply","action","query"}` JSON을 받아 reply를 카드+한국어 TTS로 읽고 실제 앱 동작(검색·길찾기·주변·확대/축소·3D/2D·모의주행·집/회사·현재 위치·안내 종료)을 실행합니다. JSON이 아니면 일반 텍스트를 그대로 읽고, HTTP 401/403/404/429/5xx·네트워크 오류는 한국어로 안내하며 실패 시 로컬 규칙으로 폴백합니다. 설정의 **연결 테스트**는 실제 짧은 요청으로 성공/실패와 응답 시간을 표시합니다.
+   - **보안**: API 키는 소스·리소스·BuildConfig·gradle.properties에 넣지 않았습니다. 설정 화면에서 사용자가 입력한 키만 기기 내부에서 **Android Keystore AES-256-GCM**으로 암호화해 저장(`data/ApiKeyCipher.kt`)하며, `allowBackup="false"`·백업 제외 규칙으로 백업/기기 이전에서 빠지고, 로그·화면에 키를 표시하지 않습니다. 엔드포인트는 HTTPS만 허용(localhost만 HTTP). 자세한 내용은 `API_AND_OFFLINE.md` 5장.
+8-2. **시작 크래시 방어·리포터·안전 모드 (1.1.0 신규)** — v1.0.0이 SM-P610에서 “켜자마자 꺼짐”으로 보고된 건을 받아 시작 경로를 감사했습니다. `AriaApplication`이 전역 `UncaughtExceptionHandler`로 스택을 `filesDir/last_crash.txt`·`getExternalFilesDir(null)/last_crash.txt`에 저장하고 다음 실행 때 다이얼로그(복사 가능)로 보여 줍니다. `MapLibre.getInstance()`·`MapView` 콜백·라이프사이클, TTS, SpeechRecognizer, 설정/오프라인 화면 초기화를 각각 `Throwable`로 감싸 한 기능이 실패해도 앱이 계속 열리며, 이전 시작이 지도 초기화 전에 끊기면 다음 실행은 **자동 안전 모드**(지도 엔진 건너뜀, 배너의 “정상 모드로 다시 시작” 버튼으로 재시도)로 엽니다. 레이아웃 인플레이션 실패 시에는 비상 화면을 표시합니다. 자세한 원인 추정과 조치는 `API_AND_OFFLINE.md` 6장.
 9. **음성 안내** — `GuidanceSpeaker`가 한국어 TTS로 500m/200m/도착/재탐색/출발을 안내. 설정 볼륨(0~100%) 적용, 일반 2.2초·동일 안내 8초·단계별 쿨다운으로 반복 방지.
 10. **오프라인 지도** — MapLibre `OfflineManager`로 9개 권역(서울, 경기 남부·화성·수원, 경기 북부, 인천, 부산, 대전, 대구, 광주, 제주)을 바운딩 박스·줌 범위로 다운로드. 진행률·저장 용량·완료 상태 표시, 일시정지/계속, 삭제 지원. **오프라인 경로 탐색은 미구현**임을 화면과 문서에 명시.
-11. **설정 화면** — 음성 안내 ON/OFF, 볼륨, 아리아 상시 듣기(권한·배터리 안내), 기본 3D, 야간 지도, 기본 확대, 오프라인 지도 관리, 즐겨찾기 삭제, 최근 검색 삭제(최대 30건), 위치/마이크/알림 권한 상태, 앱 정보.
+11. **설정 화면** — 음성 안내 ON/OFF, 볼륨, 아리아 상시 듣기(권한·배터리 안내), 기본 3D, 야간 지도, 기본 확대, **아리아 AI (LLM API) 설정**(사용 토글·제공자 스피너·엔드포인트 URL·모델명·API 키 마스킹 입력·저장·연결 테스트·키 삭제·실패 시 로컬 폴백·요금/보안 안내), 오프라인 지도 관리, 즐겨찾기 삭제, 최근 검색 삭제(최대 30건), 위치/마이크/알림 권한 상태, 앱 정보.
 12. **홈/회사 설정** — 검색 결과의 별을 누르면 즐겨찾기. 지도 화면의 **집/회사 칩을 길게 누르면** 등록 장소를 지우고 새 검색 결과를 저장할 수 있습니다. 처음 등록도 집/회사 칩을 눌러 검색 결과를 선택하면 됩니다.
 
 ## 3. 프로젝트 구조
@@ -48,23 +51,25 @@ android-project/
    └─ src/main/
       ├─ AndroidManifest.xml
       ├─ java/com/example/arianav/
+      │  ├─ AriaApplication.kt        # 크래시 리포터·자동 안전 모드
       │  ├─ MainActivity.kt
-      │  ├─ data/ (Models, AppPreferences, SearchRepository, RouteRepository)
+      │  ├─ data/ (Models, AppPreferences, ApiKeyCipher, SearchRepository, RouteRepository)
       │  ├─ util/ (ChosungMatcher, GeoMath, ManeuverFormatter)
       │  ├─ nav/SimulationEngine.kt
-      │  ├─ voice/ (AriaCommandParser, AriaAssistant, GuidanceSpeaker)
+      │  ├─ voice/ (AriaCommandParser, AriaAssistant, AriaLlmClient, GuidanceSpeaker)
       │  ├─ service/ (NavigationForegroundService, AriaWakeService, NavigationBus)
       │  ├─ offline/OfflineMapManager.kt
       │  └─ ui/ (SettingsActivity, OfflineMapActivity, SearchAdapter, OfflineRegionAdapter)
-      └─ res/ (XML 레이아웃, 벡터 아이콘, 다크/라이트 색상)
+      └─ res/ (XML 레이아웃, 벡터 아이콘, 다크/라이트 색상, xml/network_security_config·backup_rules·data_extraction_rules)
 ```
 
 ## 4. 빌드 검증 결과
 
-- **실제 로컬 빌드 성공**: JDK 17 + Android SDK 35 + Gradle 8.9 Wrapper로 `./gradlew assembleDebug` → `BUILD SUCCESSFUL`
-- **실제 APK 산출**: `app/build/outputs/apk/debug/app-debug.apk` (약 50 MB, 4개 ABI `arm64-v8a / armeabi-v7a / x86 / x86_64` 포함)
-- `aapt2 dump badging`: `package=com.example.arianav`, `minSdkVersion=26`, `targetSdkVersion=35`, `versionCode=2`, `versionName=1.0.0` 확인
-- **`lintDebug` 성공**: 오류 0건 (미사용 리소스·한국어 하드코딩 문자열·성능 권고 등 경고만 남음)
+- **실제 로컬 빌드 성공 (1.1.0)**: JDK 17 + Android SDK 35 + Gradle 8.9 Wrapper로 `./gradlew assembleDebug` → `BUILD SUCCESSFUL` (이 환경의 JVM 메모리 제약으로 `-Dorg.gradle.jvmargs="-Xmx1536m -Dfile.encoding=UTF-8"` 사용)
+- **실제 APK 산출**: `app/build/outputs/apk/debug/app-debug.apk` (약 50 MB, 4개 ABI `arm64-v8a / armeabi-v7a / x86 / x86_64` 포함, `.so` 비압축·4096B 페이지 정렬 확인)
+- `aapt2 dump badging`: `package=com.example.arianav`, `minSdkVersion=26`, `targetSdkVersion=35`, `versionCode=3`, `versionName=1.1.0` 확인. 매니페스트에 `application android:name=.AriaApplication`, `allowBackup=false`, `dataExtractionRules`·`fullBackupContent`·`networkSecurityConfig` 반영 확인
+- **`lintDebug` 성공**: 오류 0건 (한국어 하드코딩 문자열·미사용 리소스·성능 권고 등 경고만 남음)
+- **보안 확인**: 소스·리소스·gradle 파일에 API 키/String 하드코딩 없음, AI 키는 `AppPreferences`→`ApiKeyCipher`(Android Keystore AES-256-GCM) 암호문만 저장
 - 이미지·문서용 파일 위치:
   - `projects/aria-nav/AriaNav-debug.apk`
   - `projects/aria-nav/AriaNav_Android_Project.zip`
@@ -105,12 +110,18 @@ cd android-project
 - [ ] 마이크 버튼으로 “아리아, 가까운 주유소 찾아줘”, “집으로 안내”, “3D 전환” 테스트
 - [ ] 설정 → 아리아 상시 듣기 ON 시 마이크/알림 권한, 배터리 소모 안내 확인. 제조사 제한으로 실패해도 버튼 호출은 되는지 확인
 - [ ] 설정 → 오프라인 지도 관리에서 서울 등 권역 다운로드 진행률·저장 용량·삭제 확인 (Wi‑Fi 권장)
+- [ ] **1.1.0 시작 확인**: 앱을 눌러 바로 열리는지(종료되지 않는지), 지도가 뜨지 않아도 상단 배너와 함께 앱이 살아 있는지 확인. 강제로 비정상 종료 후 재실행 시 크래시 다이얼로그·안전 모드 동작 확인
+- [ ] 설정 → **아리아 AI (LLM API) 설정**: 제공자 선택 시 URL·모델 자동 채움, API 키 입력·저장(키 칸 비워짐, “API 키: 저장됨” 표시), **연결 테스트** 성공/실패 메시지와 응답 시간, **키 삭제** 확인
+- [ ] AI 사용 ON + 키 저장 후 자연어 질문(예: “지금 주변 설명해줘”, “3d로 바꾸고 확대해줘”) → 상단 카드에 `[AI 답변 중...]` → `아리아 · AI` 짧은 답변 + TTS + 해당 동작 실행, 실패 시 로컬 폴백 확인
 - [ ] 앱을 회전(가로↔세로)해도 지도와 검색 패널이 깨지지 않는지 확인
 
 ## 6. 아직 검증하지 못한 항목 (정직 고지)
 
-**이 환경에는 SM-P610이나 Android 에뮬레이터가 없어서 앱을 실제로 설치·실행하지 못했습니다.** 따라서 아래 항목은 빌드·컴파일·정적 분석만 통과했고 **실기기 확인이 필요합니다**.
+**이 환경에는 SM-P610이나 Android 에뮬레이터가 없어서 앱을 실제로 설치·실행하지 못했습니다.** 또한 LLM API 키가 없어 실제 AI 응답 호출도 하지 못했습니다. 따라서 아래 항목은 빌드·컴파일·정적 분석까지만 통과했고 **실기기 확인이 필요합니다**.
 
+- **v1.0.0 실행 즉시 종료의 실제 원인 확정**: 코드 감사에서 가장 유력한 원인은 `MapLibre.getInstance()`의 네이티브 라이브러리 로드 실패(`UnsatisfiedLinkError`) 전파로 판단했고 방어 조치를 넣었지만, 실기기 logcat으로 확정하지는 못했습니다. 그래도 종료된다면 앱이 남기는 `last_crash.txt`(`Android/data/com.example.arianav/files/last_crash.txt` 또는 내부 `files/last_crash.txt`)와 `adb logcat -b crash`를 보내 주세요.
+- **아리아 AI**: 실제 OpenAI/Gemini/호환 서버 응답 호출, 설정의 `연결 테스트` UI, 응답 JSON에 따른 앱 동작·TTS 재생, 잘못된 키·한도 초과·타임아웃 실패 시 폴백
+- **크래시 리포터·안전 모드**: 실제 크래시 후 다음 실행 다이얼로그·자동 안전 모드·정상 모드 재시작 동작
 - MapLibre 지도 렌더링, Liberty/Dark Matter 스타일, 오프라인 타일 다운로드 실제 완료·오프라인 표시
 - 기기의 TTS 한국어 음성, SpeechRecognizer 한국어 인식, 상시 듣기 마이크 포그라운드 서비스
 - 실제 GPS 취득 정확도, 60m 이탈 감지·15초 재탐색, 속도 표시
@@ -122,8 +133,8 @@ cd android-project
 - 실시간 교통량·사고·공사·과속 단속/제한속도 데이터는 없습니다. OSRM 공개 데모 서버의 경로·시간은 교통을 반영하지 않습니다.
 - 오프라인 지도는 **표시용 타일**만 저장합니다. 오프라인 경로 탐색(OSRM/Valhalla 로컬 그래프)과 오프라인 검색은 포함되지 않았습니다.
 - 공개 지도/검색 API는 무료 공용 서비스라 이용약관과 호출 제한을 확인해야 하며, 상용 배포 전에는 자체 타일·라우팅 서버로 교체하는 것이 안전합니다.
-- AI 거대언어모델(LLM) API는 **연결하지 않았습니다.** 현재 아리아는 기기 내 규칙 파서로 동작합니다. 확장 방법은 `API_AND_OFFLINE.md`를 참고하세요.
+- 아리아 AI는 사용자가 설정에 키를 넣고 켰을 때만 동작하는 선택 기능이며, 제공자 요금·정책은 사용자 계정에 따릅니다. 키가 없거나 토글 OFF면 기기 내 규칙 파서만으로 동작합니다.
 
 ## 7. 문서
 
-- [API_AND_OFFLINE.md](API_AND_OFFLINE.md) — 사용한 무료 엔드포인트, 요청 조건, 권한, 오프라인 권역/줌 범위, 오프라인 경로 한계, AI API 확장 설계
+- [API_AND_OFFLINE.md](API_AND_OFFLINE.md) — 사용한 무료 엔드포인트, 요청 조건, 권한, 오프라인 권역/줌 범위, 오프라인 경로 한계, **아리아 AI(LLM API) 설정·JSON 스키마·보안·요금**, **시작 안정성(크래시 리포터·안전 모드)**

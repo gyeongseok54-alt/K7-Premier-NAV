@@ -250,6 +250,54 @@ class AppPreferences(context: Context) {
             .apply()
     }
 
+    // --- Aria AI (LLM API) -------------------------------------------------
+    // The API key is entered by the user in Settings, encrypted with an Android Keystore
+    // AES-256-GCM key (see ApiKeyCipher) and kept only in this app's private prefs file.
+    // It is never hardcoded, written to BuildConfig/resources, or printed to logcat.
+
+    var llmEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LLM_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_LLM_ENABLED, value).apply()
+
+    /** One of "openai" | "gemini" | "custom". */
+    var llmProvider: String
+        get() = prefs.getString(KEY_LLM_PROVIDER, "openai") ?: "openai"
+        set(value) = prefs.edit().putString(KEY_LLM_PROVIDER, value.trim().lowercase()).apply()
+
+    /** Chat-completions endpoint. Blank uses the selected preset's default URL. */
+    var llmBaseUrl: String
+        get() = prefs.getString(KEY_LLM_BASE_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LLM_BASE_URL, value.trim()).apply()
+
+    /** Model name. Blank uses the selected preset's default model. */
+    var llmModel: String
+        get() = prefs.getString(KEY_LLM_MODEL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LLM_MODEL, value.trim()).apply()
+
+    /** Decrypted API key. Stored only as Keystore-encrypted ciphertext. Never log this value. */
+    var llmApiKey: String
+        get() = ApiKeyCipher.decrypt(prefs.getString(KEY_LLM_API_KEY_ENC, "") ?: "").orEmpty()
+        set(value) {
+            val trimmed = value.trim()
+            if (trimmed.isEmpty()) {
+                prefs.edit().remove(KEY_LLM_API_KEY_ENC).apply()
+                return
+            }
+            val encrypted = ApiKeyCipher.encrypt(trimmed)
+            if (encrypted != null) {
+                prefs.edit().putString(KEY_LLM_API_KEY_ENC, encrypted).apply()
+            }
+        }
+
+    val hasLlmApiKey: Boolean get() = llmApiKey.isNotBlank()
+
+    /** When an LLM request fails, fall back to the built-in rule parser (default true). */
+    var llmFallbackToLocal: Boolean
+        get() = prefs.getBoolean(KEY_LLM_FALLBACK, true)
+        set(value) = prefs.edit().putBoolean(KEY_LLM_FALLBACK, value).apply()
+
+    fun clearLlmApiKey() = prefs.edit().remove(KEY_LLM_API_KEY_ENC).apply()
+
     companion object {
         private const val PREFS_NAME = "aria_nav_prefs"
         private const val KEY_HOME = "home_place"
@@ -265,6 +313,12 @@ class AppPreferences(context: Context) {
         private const val KEY_DRIVING_MODE = "driving_mode"
         private const val KEY_LAST_LAT = "last_lat"
         private const val KEY_LAST_LON = "last_lon"
+        private const val KEY_LLM_ENABLED = "llm_enabled"
+        private const val KEY_LLM_PROVIDER = "llm_provider"
+        private const val KEY_LLM_BASE_URL = "llm_base_url"
+        private const val KEY_LLM_MODEL = "llm_model"
+        private const val KEY_LLM_API_KEY_ENC = "llm_api_key_enc"
+        private const val KEY_LLM_FALLBACK = "llm_fallback_to_local"
         const val MAX_RECENTS = 30
         const val MAX_FAVORITES = 50
     }

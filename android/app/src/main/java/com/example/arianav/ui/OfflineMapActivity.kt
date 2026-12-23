@@ -26,25 +26,33 @@ class OfflineMapActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        b = ActivityOfflineMapBinding.inflate(layoutInflater)
-        setContentView(b.root)
         try {
-            org.maplibre.android.MapLibre.getInstance(applicationContext)
-        } catch (_: Exception) {
+            b = ActivityOfflineMapBinding.inflate(layoutInflater)
+            setContentView(b.root)
+            try {
+                org.maplibre.android.MapLibre.getInstance(applicationContext)
+                manager = OfflineMapManager(this)
+            } catch (t: Throwable) {
+                Toast.makeText(this, "오프라인 지도 엔진을 시작하지 못했습니다: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+
+            setupWindow()
+            b.btnBack.setOnClickListener { finish() }
+
+            b.offlineRecycler.layoutManager = LinearLayoutManager(this)
+            adapter = OfflineRegionAdapter(
+                onDownload = { spec -> beginDownload(spec) },
+                onTogglePause = { entry -> togglePause(entry) },
+                onDelete = { entry -> confirmDelete(entry) }
+            )
+            b.offlineRecycler.adapter = adapter
+            loadEntries()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "오프라인 지도 화면 오류: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            finish()
         }
-        manager = OfflineMapManager(this)
-
-        setupWindow()
-        b.btnBack.setOnClickListener { finish() }
-
-        b.offlineRecycler.layoutManager = LinearLayoutManager(this)
-        adapter = OfflineRegionAdapter(
-            onDownload = { spec -> beginDownload(spec) },
-            onTogglePause = { entry -> togglePause(entry) },
-            onDelete = { entry -> confirmDelete(entry) }
-        )
-        b.offlineRecycler.adapter = adapter
-        loadEntries()
     }
 
     private fun setupWindow() {

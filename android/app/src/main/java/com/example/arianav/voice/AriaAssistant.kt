@@ -22,7 +22,11 @@ class AriaAssistant(
 
     val isListening: Boolean get() = listening
 
-    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    fun isAvailable(): Boolean = try {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    } catch (_: Throwable) {
+        false
+    }
 
     fun startListening() {
         if (!isAvailable()) {
@@ -30,7 +34,12 @@ class AriaAssistant(
             return
         }
         stopListening()
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        val sr = try {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } catch (_: Throwable) {
+            onState("음성 인식기를 만들지 못했습니다.")
+            return
+        }
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {

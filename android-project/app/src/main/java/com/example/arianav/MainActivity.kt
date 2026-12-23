@@ -59,12 +59,15 @@ import com.example.arianav.util.ManeuverFormatter
 import com.example.arianav.util.ManeuverKind
 import com.example.arianav.voice.AriaAssistant
 import com.example.arianav.voice.AriaCommandParser
+import com.example.arianav.voice.AriaLlmClient
 import com.example.arianav.voice.GuidanceSpeaker
+import com.example.arianav.voice.LlmAskResult
 import com.example.arianav.voice.VoiceCommand
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -99,6 +102,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var speaker: GuidanceSpeaker
     private lateinit var aria: AriaAssistant
+    private lateinit var llmClient: AriaLlmClient
     private lateinit var searchAdapter: SearchAdapter
 
     private var map: MapLibreMap? = null
@@ -145,6 +149,15 @@ class MainActivity : AppCompatActivity() {
     private var pendingRealAfterNotif = false
     private var pendingStartAria = false
     private var wakeReceiverRegistered = false
+
+    // Aria AI (LLM) state
+    private var llmJob: Job? = null
+    private var assistantBannerJob: Job? = null
+    private var statusBarInset = 0
+    private var currentAreaSummary: String? = null
+    private var areaSummaryAt: Pt? = null
+    private var lastRemainingMeters: Double? = null
+    private var lastRemainingSeconds: Double? = null
 
     private enum class AssignmentSlot { HOME, COMPANY }
 
@@ -212,13 +225,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Startup / crash-safety state
+    private var safeMode = false
+    private var mapViewCreated = false
+    private var mapInitError: String? = null
+    private var crashDialogShown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MapLibre.getInstance(this)
+        // If the previous launch died before the map engine finished starting, switch to Safe Mode
+        // automatically so the app opens instead of crash-looping.
+        val previousPending = AriaApplication.beginStartup(this)
+        safeMode = AriaApplication.isSafeMode(this) || previousPending
+        if (previousPending && !AriaApplication.isSafeMode(this)) {
+            AriaApplication.setSafeMode(this, true)
+        }
+        try {
+            initActivity(savedInstanceState)
+        } catch (t: Throwable) {
+            AriaApplication.recordStartupError(this, t, "MainActivity 시작 실패")
+            try {
+                showEmergencyScreen(t)
+            } catch (_: Throwable) {
+                finish()
+            }
+            return
+        }
+        b.root.post { maybeShowCrashDialog() }
+    }
+
+    private fun initActivity(savedInstanceState: Bundle?) {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
         prefs = AppPreferences(this)
+        llmClient = AriaLlmClient(prefs)
         is3D = prefs.use3D
         styleIsNight = prefs.nightMode
         b.btn3D.text = if (is3D) "3D" else "2D"
@@ -230,7 +271,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupWindow()
-        setupMap(savedInstanceState)
         setupSearch()
         setupListeners()
         setupBackNavigation()
@@ -242,52 +282,238 @@ class MainActivity : AppCompatActivity() {
             onResult = { command, heard -> runOnUiThread { handleVoiceCommand(command, heard) } }
         )
 
-        NavigationBus.listener = { location -> runOnUiThread { handleRealLocation(location) } }
+        try {
+            NavigationBus.listener = { location -> runOnUiThread { handleRealLocation(location) } }
+        } catch (_: Throwable) {
+        }
         registerWakeReceiver()
         adjustResponsiveWidths()
+
+        if (safeMode) {
+            AriaApplication.markStartupComplete(this)
+            showMapNotice(
+                "안전 모드로 실행 중입니다. 지도 엔진을 건너뛰어 앱이 종료되지 않도록 했습니다.\n" +
+                    "아래 버튼을 누르면 정상 모드로 다시 시작합니다."
+            )
+            b.btnRetryMap.text = "정상 모드로 다시 시작"
+        } else {
+            setupMap(savedInstanceState)
+        }
+    }
+
+    /** Shows a dismiss-less notice in the map banner area (used for Safe Mode / map failures). */
+    private fun showMapNotice(message: String) {
+        try {
+            b.mapLoadingBanner.visibility = View.GONE
+            b.mapErrorBanner.visibility = View.VISIBLE
+            b.mapErrorText.text = message
+            b.mapErrorText.setTextIsSelectable(true)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun onMapInitFailure(prefix: String, t: Throwable) {
+        mapReady = false
+        styleReady = false
+        mapInitError = "$prefix: ${t.javaClass.simpleName}: ${t.message.orEmpty()}"
+        AriaApplication.markStartupComplete(this)
+        showMapNotice("지도를 시작하지 못했습니다. 앱은 지도 없이 계속 사용할 수 있습니다.\n$mapInitError")
+        try {
+            b.btnRetryMap.text = "정상 모드로 다시 시작"
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun onRetryMapClicked() {
+        if (safeMode || mapInitError != null || !mapViewCreated) {
+            exitSafeModeAndRestart()
+        } else {
+            loadStyle()
+        }
+    }
+
+    private fun exitSafeModeAndRestart() {
+        AriaApplication.setSafeMode(this, false)
+        AriaApplication.markStartupComplete(this)
+        AriaApplication.clearCrashReport(this)
+        recreate()
+    }
+
+    private fun maybeShowCrashDialog() {
+        if (crashDialogShown || isFinishing) return
+        val report = AriaApplication.readCrashReport(this) ?: return
+        crashDialogShown = true
+        try {
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("이전 실행에서 오류가 발생했습니다")
+                .setMessage(report)
+                .setPositiveButton("안전 모드로 계속") { _, _ ->
+                    AriaApplication.setSafeMode(this, true)
+                    AriaApplication.markStartupComplete(this)
+                    AriaApplication.clearCrashReport(this)
+                    recreate()
+                }
+                .setNeutralButton("오류 내용 복사") { _, _ ->
+                    copyToClipboard(report)
+                    AriaApplication.clearCrashReport(this)
+                    toast("오류 내용을 복사했습니다. 설정에서 확인하세요.")
+                }
+                .setNegativeButton("닫기") { _, _ ->
+                    AriaApplication.clearCrashReport(this)
+                }
+                .create()
+            dialog.show()
+            try {
+                dialog.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
+            } catch (_: Throwable) {
+            }
+        } catch (_: Throwable) {
+            AriaApplication.clearCrashReport(this)
+        }
+    }
+
+    private fun copyToClipboard(text: String) {
+        try {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("AriaNav crash report", text))
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Last-resort screen shown when the main layout itself cannot be inflated. */
+    private fun showEmergencyScreen(error: Throwable) {
+        val sw = java.io.StringWriter()
+        error.printStackTrace(java.io.PrintWriter(sw))
+        val report = sw.toString()
+        val scroll = android.widget.ScrollView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(48), dp(18), dp(24))
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.surface_soft))
+        }
+        val title = TextView(this).apply {
+            text = "아리아 내비를 시작하지 못했습니다"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+        }
+        val hint = TextView(this).apply {
+            text = "아래 오류 내용을 길게 눌러 복사해 보내 주세요. 안전 모드로 다시 시작하면 지도 엔진을 건너뛰고 앱을 열 수 있습니다."
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val detail = TextView(this).apply {
+            text = report
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        val retry = android.widget.Button(this).apply {
+            text = "다시 시도"
+            setOnClickListener { recreate() }
+        }
+        val safe = android.widget.Button(this).apply {
+            text = "안전 모드로 다시 시작"
+            setOnClickListener {
+                AriaApplication.setSafeMode(this@MainActivity, true)
+                AriaApplication.markStartupComplete(this@MainActivity)
+                recreate()
+            }
+        }
+        val copy = android.widget.Button(this).apply {
+            text = "오류 내용 복사"
+            setOnClickListener { copyToClipboard(report); toast("오류 내용을 복사했습니다.") }
+        }
+        box.addView(title)
+        box.addView(hint)
+        box.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)))
+        box.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(safe, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(copy, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll.addView(box)
+        setContentView(scroll)
     }
 
     override fun onStart() {
         super.onStart()
-        b.mapView.onStart()
+        if (::b.isInitialized && mapViewCreated) safeMapCall("시작") { b.mapView.onStart() }
     }
 
     override fun onResume() {
         super.onResume()
-        b.mapView.onResume()
-        val pref3d = prefs.use3D
-        if (pref3d != is3D) {
-            is3D = pref3d
-            b.btn3D.text = if (is3D) "3D" else "2D"
-            if (!navigationActive) map?.animateCamera(CameraUpdateFactory.tiltTo(if (is3D) 50.0 else 0.0))
+        if (!::b.isInitialized || !::prefs.isInitialized) return
+        if (mapViewCreated) safeMapCall("재개") { b.mapView.onResume() }
+        try {
+            val pref3d = prefs.use3D
+            if (pref3d != is3D) {
+                is3D = pref3d
+                b.btn3D.text = if (is3D) "3D" else "2D"
+                if (!navigationActive) map?.animateCamera(CameraUpdateFactory.tiltTo(if (is3D) 50.0 else 0.0))
+            }
+            if (prefs.nightMode != styleIsNight) {
+                loadStyle()
+            }
+            if (prefs.wakeEnabled) ensureWakeService()
+        } catch (_: Throwable) {
         }
-        if (prefs.nightMode != styleIsNight) {
-            loadStyle()
-        }
-        if (prefs.wakeEnabled) ensureWakeService()
     }
 
     override fun onPause() {
-        b.mapView.onPause()
+        if (::b.isInitialized && mapViewCreated) {
+            try {
+                b.mapView.onPause()
+            } catch (_: Throwable) {
+            }
+        }
         super.onPause()
     }
 
     override fun onStop() {
-        b.mapView.onStop()
+        if (::b.isInitialized && mapViewCreated) {
+            try {
+                b.mapView.onStop()
+            } catch (_: Throwable) {
+            }
+        }
         super.onStop()
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        b.mapView.onLowMemory()
+        if (::b.isInitialized && mapViewCreated) {
+            try {
+                b.mapView.onLowMemory()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onDestroy() {
-        simulationEngine?.stop()
+        try {
+            simulationEngine?.stop()
+        } catch (_: Throwable) {
+        }
         simulationEngine = null
-        aria.destroy()
-        speaker.shutdown()
-        if (NavigationBus.listener != null) NavigationBus.listener = null
+        if (::aria.isInitialized) {
+            try {
+                aria.destroy()
+            } catch (_: Throwable) {
+            }
+        }
+        if (::speaker.isInitialized) {
+            try {
+                speaker.shutdown()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            if (NavigationBus.listener != null) NavigationBus.listener = null
+        } catch (_: Throwable) {
+        }
         if (wakeReceiverRegistered) {
             try {
                 unregisterReceiver(wakeReceiver)
@@ -295,29 +521,61 @@ class MainActivity : AppCompatActivity() {
             }
             wakeReceiverRegistered = false
         }
-        b.mapView.onDestroy()
+        if (::b.isInitialized && mapViewCreated) {
+            try {
+                b.mapView.onDestroy()
+            } catch (_: Throwable) {
+            }
+        }
+        // A normal finish (user closed the app after startup) should not trigger Safe Mode next time.
+        if (isFinishing && !isChangingConfigurations) {
+            AriaApplication.markStartupComplete(this)
+        }
         super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        b.mapView.onSaveInstanceState(outState)
+        if (::b.isInitialized && mapViewCreated) {
+            try {
+                b.mapView.onSaveInstanceState(outState)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        adjustResponsiveWidths()
+        if (::b.isInitialized) {
+            try {
+                adjustResponsiveWidths()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun safeMapCall(label: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            mapViewCreated = false
+            onMapInitFailure("지도 $label 처리 오류", t)
+        }
     }
 
     private fun registerWakeReceiver() {
         if (wakeReceiverRegistered) return
-        ContextCompat.registerReceiver(
-            this,
-            wakeReceiver,
-            IntentFilter(AriaWakeService.ACTION_WAKE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        wakeReceiverRegistered = true
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                wakeReceiver,
+                IntentFilter(AriaWakeService.ACTION_WAKE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            wakeReceiverRegistered = true
+        } catch (_: Throwable) {
+            wakeReceiverRegistered = false
+        }
     }
 
     // ---------------------------------------------------------------- Window / layout
@@ -328,16 +586,9 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.TRANSPARENT
         ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            statusBarInset = bars.top
             b.topContainer.setPadding(dp(12), dp(10) + bars.top, dp(12), 0)
-            b.guidanceCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                topMargin = dp(116) + bars.top
-            }
-            b.mapLoadingBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                topMargin = dp(118) + bars.top
-            }
-            b.mapErrorBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                topMargin = dp(112) + bars.top
-            }
+            applyTopOffsets()
             b.routePreviewCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
                 bottomMargin = dp(14) + bars.bottom
             }
@@ -355,6 +606,20 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         ViewCompat.requestApplyInsets(b.root)
+    }
+
+    /** Keeps the guidance card and map banners below the top bar and the AI reply card. */
+    private fun applyTopOffsets() {
+        val extra = if (b.assistantCard.visibility == View.VISIBLE) dp(92) else 0
+        b.guidanceCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            topMargin = dp(116) + statusBarInset + extra
+        }
+        b.mapLoadingBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            topMargin = dp(118) + statusBarInset + extra
+        }
+        b.mapErrorBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            topMargin = dp(112) + statusBarInset + extra
+        }
     }
 
     private fun adjustResponsiveWidths() {
@@ -390,60 +655,91 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Map
 
     private fun setupMap(savedInstanceState: Bundle?) {
-        b.mapView.addOnDidFailLoadingMapListener { error ->
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                styleReady = false
-                b.mapLoadingBanner.visibility = View.GONE
-                b.mapErrorBanner.visibility = View.VISIBLE
-                b.mapErrorText.text = "지도를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 재시도해 주세요.\n${error.take(140)}"
-            }
+        try {
+            MapLibre.getInstance(applicationContext)
+        } catch (t: Throwable) {
+            onMapInitFailure("지도 엔진을 초기화하지 못했습니다", t)
+            return
         }
-        b.mapView.addOnDidFinishLoadingStyleListener { }
-        b.mapView.onCreate(savedInstanceState)
-        b.mapView.getMapAsync { mapLibreMap ->
-            map = mapLibreMap
-            mapReady = true
-            mapLibreMap.uiSettings.isCompassEnabled = false
-            mapLibreMap.uiSettings.isLogoEnabled = true
-            mapLibreMap.uiSettings.isAttributionEnabled = true
-            mapLibreMap.uiSettings.setAttributionMargins(dp(10), 0, 0, dp(112))
-            mapLibreMap.uiSettings.setLogoMargins(dp(10), 0, 0, dp(58))
-            mapLibreMap.setMinZoomPreference(5.0)
-            mapLibreMap.setMaxZoomPreference(20.0)
-            val hasLast = prefs.lastLat != null && prefs.lastLon != null
-            val startTarget = if (hasLast) LatLng(prefs.lastLat!!, prefs.lastLon!!) else LatLng(36.3, 127.8)
-            val startZoom = if (hasLast) 13.5 else 6.5
-            mapLibreMap.cameraPosition = CameraPosition.Builder()
-                .target(startTarget)
-                .zoom(startZoom)
-                .tilt(if (is3D) 50.0 else 0.0)
-                .bearing(0.0)
-                .build()
-            mapLibreMap.addOnMapClickListener {
-                // Tapping the map dismisses the keyboard but never changes the route.
-                hideKeyboard()
-                false
+        try {
+            b.mapView.addOnDidFailLoadingMapListener { error ->
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    try {
+                        styleReady = false
+                        b.mapLoadingBanner.visibility = View.GONE
+                        b.mapErrorBanner.visibility = View.VISIBLE
+                        b.mapErrorText.text = "지도를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 재시도해 주세요.\n${error.take(140)}"
+                    } catch (_: Throwable) {
+                    }
+                }
             }
-            loadStyle()
-            refreshMarkers()
+            b.mapView.addOnDidFinishLoadingStyleListener { }
+            b.mapView.onCreate(savedInstanceState)
+            mapViewCreated = true
+            b.mapView.getMapAsync { mapLibreMap ->
+                try {
+                    map = mapLibreMap
+                    mapReady = true
+                    mapLibreMap.uiSettings.isCompassEnabled = false
+                    mapLibreMap.uiSettings.isLogoEnabled = true
+                    mapLibreMap.uiSettings.isAttributionEnabled = true
+                    mapLibreMap.uiSettings.setAttributionMargins(dp(10), 0, 0, dp(112))
+                    mapLibreMap.uiSettings.setLogoMargins(dp(10), 0, 0, dp(58))
+                    mapLibreMap.setMinZoomPreference(5.0)
+                    mapLibreMap.setMaxZoomPreference(20.0)
+                    val hasLast = prefs.lastLat != null && prefs.lastLon != null
+                    val startTarget = if (hasLast) LatLng(prefs.lastLat!!, prefs.lastLon!!) else LatLng(36.3, 127.8)
+                    val startZoom = if (hasLast) 13.5 else 6.5
+                    mapLibreMap.cameraPosition = CameraPosition.Builder()
+                        .target(startTarget)
+                        .zoom(startZoom)
+                        .tilt(if (is3D) 50.0 else 0.0)
+                        .bearing(0.0)
+                        .build()
+                    mapLibreMap.addOnMapClickListener {
+                        // Tapping the map dismisses the keyboard but never changes the route.
+                        hideKeyboard()
+                        false
+                    }
+                    loadStyle()
+                    refreshMarkers()
+                    // Map object is up: a later native crash is no longer a startup loop.
+                    AriaApplication.markStartupComplete(this)
+                } catch (t: Throwable) {
+                    onMapInitFailure("지도 초기화 중 오류", t)
+                }
+            }
+        } catch (t: Throwable) {
+            mapViewCreated = false
+            onMapInitFailure("지도 화면을 초기화하지 못했습니다", t)
         }
     }
 
     private fun loadStyle() {
+        if (safeMode || mapInitError != null) return
         val m = map ?: return
-        styleReady = false
-        styleIsNight = prefs.nightMode
-        b.mapLoadingBanner.visibility = View.VISIBLE
-        b.mapErrorBanner.visibility = View.GONE
-        val url = if (styleIsNight) STYLE_NIGHT else STYLE_DAY
-        m.setStyle(Style.Builder().fromUri(url)) { style ->
-            styleReady = true
-            b.mapLoadingBanner.visibility = View.GONE
+        try {
+            styleReady = false
+            styleIsNight = prefs.nightMode
+            b.mapLoadingBanner.visibility = View.VISIBLE
             b.mapErrorBanner.visibility = View.GONE
-            setupRouteLayers(style)
-            updateRouteLayers()
-            refreshMarkers()
+            val url = if (styleIsNight) STYLE_NIGHT else STYLE_DAY
+            m.setStyle(Style.Builder().fromUri(url)) { style ->
+                try {
+                    styleReady = true
+                    b.mapLoadingBanner.visibility = View.GONE
+                    b.mapErrorBanner.visibility = View.GONE
+                    setupRouteLayers(style)
+                    updateRouteLayers()
+                    refreshMarkers()
+                    AriaApplication.markStartupComplete(this)
+                } catch (t: Throwable) {
+                    onMapInitFailure("지도 스타일 적용 중 오류", t)
+                }
+            }
+        } catch (t: Throwable) {
+            onMapInitFailure("지도 스타일을 불러오지 못했습니다", t)
         }
     }
 
@@ -676,7 +972,7 @@ class MainActivity : AppCompatActivity() {
         b.chipCafe.setOnClickListener { performCategorySearch(NearbyCategory.CAFE) }
         b.chipConvenience.setOnClickListener { performCategorySearch(NearbyCategory.CONVENIENCE) }
 
-        b.btnRetryMap.setOnClickListener { loadStyle() }
+        b.btnRetryMap.setOnClickListener { onRetryMapClicked() }
         b.btn3D.setOnClickListener { set3DState(!is3D) }
         b.btnNorth.setOnClickListener { toggleNorthLock() }
         b.btnZoomIn.setOnClickListener { zoomBy(true) }
@@ -684,6 +980,7 @@ class MainActivity : AppCompatActivity() {
         b.btnLocate.setOnClickListener { locateMe() }
         b.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         b.btnAria.setOnClickListener { startAriaListening() }
+        b.btnAssistantClose.setOnClickListener { hideAssistantCard() }
 
         b.btnClosePreview.setOnClickListener {
             if (!navigationActive) {
@@ -788,7 +1085,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun runRemoteSearch(query: String, local: List<Place>, autoSelect: Boolean) {
+    private suspend fun runRemoteSearch(
+        query: String,
+        local: List<Place>,
+        autoSelect: Boolean,
+        speakSelection: Boolean = true
+    ) {
         if (!searchPanelOpen && !autoSelect) return
         if (!autoSelect) b.searchProgress.visibility = View.VISIBLE
         val center = searchCenter()
@@ -800,11 +1102,11 @@ class MainActivity : AppCompatActivity() {
             if (autoSelect) {
                 val place = merged.firstOrNull()
                 if (place != null) {
-                    speaker.speak("${place.name}(으)로 목적지를 설정합니다.")
+                    if (speakSelection) speaker.speak("${place.name}(으)로 목적지를 설정합니다.")
                     if (searchPanelOpen) closeSearchPanel()
                     planRoute(place)
                 } else {
-                    speaker.speak("$query 검색 결과를 찾지 못했습니다.")
+                    if (speakSelection) speaker.speak("$query 검색 결과를 찾지 못했습니다.")
                     openSearchPanel()
                     b.searchInput.setText(query)
                 }
@@ -821,10 +1123,10 @@ class MainActivity : AppCompatActivity() {
             if (autoSelect) {
                 val fallback = local.firstOrNull()
                 if (fallback != null) {
-                    speaker.speak("${fallback.name}(으)로 목적지를 설정합니다.")
+                    if (speakSelection) speaker.speak("${fallback.name}(으)로 목적지를 설정합니다.")
                     planRoute(fallback)
                 } else {
-                    speaker.speak("$query 검색 결과를 찾지 못했습니다.")
+                    if (speakSelection) speaker.speak("$query 검색 결과를 찾지 못했습니다.")
                     openSearchPanel()
                     b.searchInput.setText(query)
                 }
@@ -1104,12 +1406,12 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Map controls
 
-    private fun set3DState(enabled: Boolean) {
+    private fun set3DState(enabled: Boolean, speak: Boolean = true) {
         is3D = enabled
         prefs.use3D = enabled
         b.btn3D.text = if (enabled) "3D" else "2D"
         map?.animateCamera(CameraUpdateFactory.tiltTo(if (enabled) 50.0 else 0.0))
-        speaker.speak(if (enabled) "3D 보기로 전환했습니다." else "2D 보기로 전환했습니다.", force = false)
+        if (speak) speaker.speak(if (enabled) "3D 보기로 전환했습니다." else "2D 보기로 전환했습니다.", force = false)
     }
 
     private fun toggleNorthLock() {
@@ -1171,6 +1473,7 @@ class MainActivity : AppCompatActivity() {
         currentLat = lat
         currentLon = lon
         prefs.saveLastPosition(lat, lon)
+        refreshAreaSummary(lat, lon)
         refreshMarkers()
         if (moveCamera) {
             map?.animateCamera(
@@ -1194,7 +1497,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Simulation & real driving
 
-    private fun startSimulation() {
+    private fun startSimulation(announce: Boolean = true) {
         val route = selectedRoute
         val dest = selectedDestination
         if (route == null || dest == null) {
@@ -1222,7 +1525,7 @@ class MainActivity : AppCompatActivity() {
         b.guidanceMode.text = "모의주행"
         selectedOrigin = route.points.first()
         refreshMarkers()
-        speaker.announceStart(dest.name)
+        if (announce) speaker.announceStart(dest.name)
 
         val engine = SimulationEngine(route, object : SimulationEngine.Listener {
             override fun onTick(state: SimulationState) {
@@ -1251,6 +1554,8 @@ class MainActivity : AppCompatActivity() {
         updateLocationMarkerOnly(state.lat, state.lon)
 
         b.speedText.text = state.speedKmh.roundToInt().toString()
+        lastRemainingMeters = state.remainingMeters
+        lastRemainingSeconds = state.remainingSeconds
         b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(state.remainingMeters)}"
         b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(state.remainingSeconds)}"
         b.navEtaText.text = "도착 ${GeoMath.formatEta(state.remainingSeconds)}"
@@ -1373,6 +1678,8 @@ class MainActivity : AppCompatActivity() {
         b.navDestinationText.text = dest.name
         b.guidanceMode.text = "실제주행"
         b.speedText.text = "0"
+        lastRemainingMeters = route.distanceMeters
+        lastRemainingSeconds = route.durationSeconds
         b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(route.distanceMeters)}"
         b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(route.durationSeconds)}"
         b.navEtaText.text = "도착 ${GeoMath.formatEta(route.durationSeconds)}"
@@ -1406,6 +1713,8 @@ class MainActivity : AppCompatActivity() {
         else estimateSpeedKmh(along, loc.timestamp)
 
         b.speedText.text = speedKmh.roundToInt().toString()
+        lastRemainingMeters = remainingMeters
+        lastRemainingSeconds = remainingSeconds
         b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(remainingMeters)}"
         b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(remainingSeconds)}"
         b.navEtaText.text = "도착 ${GeoMath.formatEta(remainingSeconds)}"
@@ -1480,6 +1789,8 @@ class MainActivity : AppCompatActivity() {
         simLat = null
         simLon = null
         rerouting = false
+        lastRemainingMeters = null
+        lastRemainingSeconds = null
         b.navBottomBar.visibility = View.GONE
         b.guidanceCard.visibility = View.GONE
         b.quickScroll.visibility = View.VISIBLE
@@ -1529,11 +1840,255 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateVoiceStatus(text: String) {
         val display = if (text.length > 18) text.take(17) + "…" else text
-        b.voiceStatusText.text = display.ifBlank { "아리아" }
+        try {
+            b.voiceStatusText.text = display.ifBlank { "아리아" }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun handleVoiceCommand(command: VoiceCommand, heard: String) {
-        updateVoiceStatus("아리아")
+        try {
+            if (shouldRouteToLlm(command, heard)) {
+                askLlm(heard, command)
+                return
+            }
+            updateVoiceStatus("아리아")
+            executeVoiceCommand(command)
+        } catch (t: Throwable) {
+            updateVoiceStatus("아리아")
+            toast("음성 명령 처리 오류: ${t.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Hybrid routing: clear single commands (the 13 local intents) run immediately on-device at
+     * zero cost. Free-form questions (parser returned Unknown) and compound requests go to the
+     * configured LLM when AI mode is enabled and a key is stored.
+     */
+    private fun shouldRouteToLlm(command: VoiceCommand, heard: String): Boolean {
+        val ready = try {
+            llmClient.isReady()
+        } catch (_: Throwable) {
+            false
+        }
+        if (!ready) return false
+        if (command is VoiceCommand.Unknown) return true
+        val compact = heard.replace(" ", "")
+        val compoundTokens = listOf("하고", "한후", "한다음", "그리고", "하면서", "동시에", "같이", "한번에", "이어서")
+        return compoundTokens.any { compact.contains(it) }
+    }
+
+    private fun askLlm(heard: String, localCommand: VoiceCommand) {
+        llmJob?.cancel()
+        updateVoiceStatus("AI 답변 중...")
+        showAssistantPending(heard)
+        llmJob = lifecycleScope.launch {
+            val result = try {
+                llmClient.ask(heard, buildLlmContext())
+            } catch (t: Throwable) {
+                LlmAskResult(success = false, error = "AI 요청 오류: ${t.javaClass.simpleName}")
+            }
+            if (!isActive) return@launch
+            val response = result.response
+            if (result.success && response != null) {
+                applyLlmAction(response.action, response.query)
+                showAssistantReply(response.reply)
+                updateVoiceStatus("아리아")
+                speaker.speak(response.reply, force = true)
+            } else {
+                val error = result.error ?: "AI 요청에 실패했습니다."
+                updateVoiceStatus("아리아")
+                if (prefs.llmFallbackToLocal) {
+                    showAssistantReply("AI 연결 실패 · 로컬 모드로 처리합니다.\n$error")
+                    if (localCommand !is VoiceCommand.Unknown) {
+                        try {
+                            executeVoiceCommand(localCommand)
+                        } catch (_: Throwable) {
+                        }
+                    } else {
+                        speaker.speak("AI 연결에 실패했습니다. $error", force = true)
+                    }
+                } else {
+                    showAssistantReply("AI 연결 실패\n$error")
+                    speaker.speak("AI 연결에 실패했습니다. $error", force = true)
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Aria AI card
+
+    private fun showAssistantPending(heard: String) {
+        try {
+            assistantBannerJob?.cancel()
+            b.assistantQuestionText.text = "나: $heard"
+            b.assistantQuestionText.visibility = View.VISIBLE
+            b.assistantTitleText.text = "[AI 답변 중...]"
+            b.assistantTitleText.setTextColor(ContextCompat.getColor(this, R.color.amber_500))
+            b.assistantReplyText.text = "요청을 이해하고 답을 만드는 중입니다…"
+            b.assistantCard.visibility = View.VISIBLE
+            applyTopOffsets()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun showAssistantReply(reply: String) {
+        try {
+            assistantBannerJob?.cancel()
+            b.assistantTitleText.text = "아리아 · AI"
+            b.assistantTitleText.setTextColor(ContextCompat.getColor(this, R.color.teal_600))
+            b.assistantReplyText.text = reply
+            b.assistantCard.visibility = View.VISIBLE
+            applyTopOffsets()
+            assistantBannerJob = lifecycleScope.launch {
+                delay(9_000)
+                hideAssistantCard()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun hideAssistantCard() {
+        assistantBannerJob?.cancel()
+        if (!::b.isInitialized) return
+        try {
+            if (b.assistantCard.visibility != View.VISIBLE) return
+            b.assistantCard.visibility = View.GONE
+            applyTopOffsets()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun buildLlmContext(): String {
+        val sb = StringBuilder()
+        val simActive = simulationMode && navigationActive
+        val realActive = navigationActive && !simulationMode
+        val lat = if (simActive) simLat ?: currentLat else currentLat
+        val lon = if (simActive) simLon ?: currentLon else currentLon
+        val locationText = if (lat != null && lon != null) {
+            val area = currentAreaSummary?.takeIf { it.isNotBlank() }
+            val coord = "위도 %.4f, 경도 %.4f".format(Locale.US, lat, lon)
+            if (area != null) "$area 근처 ($coord)" else "좌표 $coord (주소 미확인)"
+        } else {
+            "위치 미확인 (GPS/위치 권한 없음)"
+        }
+        sb.appendLine("현재 위치: $locationText")
+        sb.appendLine(
+            "주행 상태: " + when {
+                simActive -> "모의주행 중"
+                realActive -> "실제주행 안내 중"
+                else -> "안내 중 아님"
+            }
+        )
+        val dest = selectedDestination
+        val route = selectedRoute
+        if (dest != null && route != null) {
+            val remainMeters = if (navigationActive) lastRemainingMeters ?: route.distanceMeters else route.distanceMeters
+            val remainSeconds = if (navigationActive) lastRemainingSeconds ?: route.durationSeconds else route.durationSeconds
+            val prefix = if (navigationActive) "활성 목적지" else "목적지(경로 계산됨, 안내 시작 전)"
+            sb.appendLine("$prefix: ${dest.name}" + if (dest.address.isNotBlank()) " (${dest.address})" else "")
+            sb.appendLine(
+                "남은 거리: 약 %.1fkm, 남은 시간: 약 %d분".format(
+                    Locale.US, remainMeters / 1000.0, (remainSeconds / 60.0).roundToInt()
+                )
+            )
+        } else {
+            sb.appendLine("목적지/경로: 없음")
+        }
+        sb.appendLine("지도 보기: " + if (is3D) "3D" else "2D")
+        sb.appendLine("집 저장: " + if (prefs.getHome() != null) "설정됨" else "미설정")
+        sb.appendLine("회사 저장: " + if (prefs.getCompany() != null) "설정됨" else "미설정")
+        sb.appendLine("지도 확대 단계: ${prefs.mapZoom}")
+        return sb.toString().trim()
+    }
+
+    /** Executes the structured action returned by the LLM without extra TTS (the reply is spoken once). */
+    private fun applyLlmAction(action: String, query: String) {
+        val q = query.trim()
+        try {
+            when (action) {
+                AriaLlmClient.ACTION_NONE -> Unit
+                "search" -> {
+                    if (q.isEmpty()) return
+                    openSearchPanelWithoutKeyboard()
+                    assignmentMode = null
+                    if (b.searchInput.text.toString() != q) {
+                        b.searchInput.setText(q)
+                    } else {
+                        onSearchQueryChanged(q)
+                    }
+                }
+                "navigate" -> {
+                    if (q.isEmpty()) return
+                    activeQuery = q
+                    searchJob?.cancel()
+                    searchJob = lifecycleScope.launch {
+                        val local = searchRepository.localSuggestions(q, prefs)
+                        runRemoteSearch(q, local, autoSelect = true, speakSelection = false)
+                    }
+                }
+                "nearby" -> {
+                    val category = NearbyCategory.fromQuery(q)
+                    if (category != null) {
+                        performCategorySearch(category)
+                    } else if (q.isNotEmpty()) {
+                        activeQuery = q
+                        searchJob?.cancel()
+                        searchJob = lifecycleScope.launch {
+                            val local = searchRepository.localSuggestions(q, prefs)
+                            runRemoteSearch(q, local, autoSelect = true, speakSelection = false)
+                        }
+                    }
+                }
+                "start_sim" -> if (selectedRoute != null) startSimulation(announce = false)
+                "stop_sim" -> if (simulationMode) stopNavigation(arrived = false)
+                "zoom_in" -> zoomBy(true)
+                "zoom_out" -> zoomBy(false)
+                "mode_3d" -> set3DState(true, speak = false)
+                "mode_2d" -> set3DState(false, speak = false)
+                "go_home" -> navigateToSavedPlace(AssignmentSlot.HOME)
+                "go_work" -> navigateToSavedPlace(AssignmentSlot.COMPANY)
+                "current_location" -> announceCurrentLocation(speakResult = false)
+                "stop_nav" -> if (navigationActive) stopNavigation(arrived = false)
+            }
+        } catch (t: Throwable) {
+            toast("동작 실행 오류: ${t.javaClass.simpleName}")
+        }
+    }
+
+    private fun navigateToSavedPlace(slot: AssignmentSlot) {
+        val saved = if (slot == AssignmentSlot.HOME) prefs.getHome() else prefs.getCompany()
+        if (saved != null) {
+            planRoute(saved.toPlace())
+        } else {
+            assignmentMode = slot
+            openSearchPanelWithoutKeyboard()
+            if (!b.searchInput.text.isNullOrEmpty()) b.searchInput.setText("")
+            showLocalSearchHome()
+            toast((if (slot == AssignmentSlot.HOME) "집" else "회사") + "으로 저장할 장소를 검색해 선택하세요.")
+        }
+    }
+
+    private fun refreshAreaSummary(lat: Double, lon: Double) {
+        val last = areaSummaryAt
+        if (last != null && GeoMath.haversine(last.lat, last.lon, lat, lon) < 300.0) return
+        areaSummaryAt = Pt(lat, lon)
+        lifecycleScope.launch {
+            val area = try {
+                searchRepository.reverseGeocode(lat, lon)
+            } catch (_: Throwable) {
+                null
+            }
+            if (!area.isNullOrBlank()) {
+                val at = areaSummaryAt
+                if (at != null && GeoMath.haversine(at.lat, at.lon, lat, lon) < 300.0) {
+                    currentAreaSummary = area
+                }
+            }
+        }
+    }
+
+    private fun executeVoiceCommand(command: VoiceCommand) {
         when (command) {
             VoiceCommand.NavigateHome -> {
                 val home = prefs.getHome()
@@ -1613,14 +2168,14 @@ class MainActivity : AppCompatActivity() {
             VoiceCommand.WhereAmI -> announceCurrentLocation()
             is VoiceCommand.Unknown -> {
                 speaker.speak(
-                    "명령을 이해하지 못했습니다. 집으로 안내, 회사로 안내, 가까운 주유소 찾아줘, 경로 안내 시작처럼 말씀해 주세요.",
+                    "명령을 이해하지 못했습니다. 집으로 안내, 회사로 안내, 가까운 주유소 찾아줘, 경로 안내 시작처럼 말씀해 주세요.\n자유로운 질문은 설정에서 아리아 AI(LLM API)를 켜 주세요.",
                     force = true
                 )
             }
         }
     }
 
-    private fun announceCurrentLocation() {
+    private fun announceCurrentLocation(speakResult: Boolean = true) {
         val lat = if (simulationMode) simLat ?: currentLat else currentLat
         val lon = if (simulationMode) simLon ?: currentLon else currentLon
         if (lat == null || lon == null) {
@@ -1628,15 +2183,22 @@ class MainActivity : AppCompatActivity() {
             locateMe()
             return
         }
-        updateVoiceStatus("위치 확인 중")
+        if (speakResult) updateVoiceStatus("위치 확인 중")
         lifecycleScope.launch {
-            val area = searchRepository.reverseGeocode(lat, lon)
+            val area = try {
+                searchRepository.reverseGeocode(lat, lon)
+            } catch (_: Throwable) {
+                null
+            }
+            if (!area.isNullOrBlank()) currentAreaSummary = area
             val text = if (!area.isNullOrBlank()) {
                 "현재 위치는 $area 근처입니다."
             } else {
                 "현재 위치는 북위 ${"%.4f".format(Locale.US, lat)}, 동경 ${"%.4f".format(Locale.US, lon)} 입니다."
             }
-            speaker.speak(text, force = true)
+            if (speakResult) {
+                speaker.speak(text, force = true)
+            }
             updateVoiceStatus("아리아")
         }
     }
@@ -1649,7 +2211,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 Intent(this, AriaWakeService::class.java).setAction(AriaWakeService.ACTION_START)
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
