@@ -20,4 +20,5 @@ android {
 }
 dependencies {
     implementation("org.maplibre.gl:android-sdk:11.8.0")
+    implementation("androidx.core:core-ktx:1.15.0")
 }
