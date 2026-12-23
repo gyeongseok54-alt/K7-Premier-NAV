@@ -211,6 +211,7 @@ java.lang.IllegalStateException: Cannot change whether this adapter has stable I
 
 - **확인함(1.1.1)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=4`, `versionName=1.1.1`, `minSdk 26`, `targetSdk 35` 확인, `aapt2 dump xmltree`에서 `activity_main.xml`에 `MapView`가 없고 `FrameLayout(@id/mapContainer)`가 첫 자식임을 확인, `lintDebug` 통과(오류 0건, 경고만), source/리소스에 API 키 하드코딩 없음.
 - **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만).
+- **확인함(1.2.0)**: Gradle `assembleDebug`·`lintDebug` 성공(오류 0건), `aapt2 dump badging`에서 `versionCode=6`·`versionName=1.2.0` 확인, `activity_main.xml`에 `MapView` 없이 `FrameLayout(@id/mapContainer)` 유지, `setHasStableIds` 호출이 어댑터 부착 이전 1곳뿐임 확인, GitHub Actions `Build Android APK` 성공(실행 `https://github.com/gyeongseok54-alt/K7-Premier-NAV/actions/runs/51339592477`) 및 `AriaNav-debug-apk` Artifact 생성 확인, Photon·Nominatim·OSRM·FOSSGIS 실호출 응답 파싱 확인, OpenFreeMap Liberty(111개)·CARTO Dark Matter(95개) 레이어 ID 대조.
 - **확인 못 함**: SM-P610 또는 에뮬레이터 설치·실행, v1.0.0 시작 크래시의 실제 logcat 재현, 실제 LLM API 호출(키 없음), TTS/SpeechRecognizer 실제 음성, GPS 실주행, MapLibre 타일 렌더링·오프라인 다운로드, Overpass 실호출. 실기기 체크리스트는 `README.md`를 참고하세요.
 
 ## 8. v1.2.0 내비게이션 전용 지도 스타일 (`MapStyleStyler.kt`)
