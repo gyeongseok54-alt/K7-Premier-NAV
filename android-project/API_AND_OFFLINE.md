@@ -232,7 +232,7 @@ java.lang.IllegalStateException: Cannot change whether this adapter has stable I
 | 안전 지점(경로 bbox) | `node["highway"="speed_camera"]`, `node/way["amenity"="school"]`, `node/way["school"="yes"]`, `way["zone:school"="yes"]`, `node["zone:traffic"="school"]`, `out center tags 150;` | 경로 bounding box를 약 0.006° 확장, 폴리라인 1.5km 이내만 유지 |
 | 제한속도(현재 위치 주변 45m) | `way(around:45,lat,lon)["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|..."]["maxspeed"]; out tags geom 8;` | 가장 가까운 도로의 `maxspeed`를 km/h로 변환(`mph`는 ×1.609). 없으면 `--` |
 
-- 엔드포인트: `https://overpass-api.de/api/interpreter` → `https://maps.mail.ru/osm/tools/overpass/api/interpreter` → `https://overpass.kumi.systems/api/interpreter` → `https://overpass.private.coffee/api/interpreter` 순차 시도. `User-Agent: AriaNav/1.2 (Android)`, connect 10초/read 20초.
+- 엔드포인트: `https://overpass-api.de/api/interpreter` → `https://maps.mail.ru/osm/tools/overpass/api/interpreter` → `https://overpass.kumi.systems/api/interpreter` → `https://overpass.private.coffee/api/interpreter` 순차 시도. `User-Agent: AriaNav/1.2 (Android)`, connect 8초/read 12초.
 - 경고 조건: 주행 중(모의/실제) 현재 위치에서 450m 이내이면서 진행 방향과의 각도 차 85° 이내(또는 120m 이내). 세션 내 지점별 1회, TTS 키 쿨다운 60초.
 - TTS 문구: `"전방 {N}미터 앞 과속 단속 주의 구간입니다."` / `"전방 {N}미터 어린이 보호구역입니다. 서행하세요."` — `GuidanceSpeaker`의 음성 안내 ON/OFF·볼륨 설정을 따르며, `prefs.safetyAlerts`(설정 토글)가 꺼지면 마커·조회·경고·TTS를 모두 멈춥니다.
 - 제한속도 갱신은 12초 간격으로 제한합니다.

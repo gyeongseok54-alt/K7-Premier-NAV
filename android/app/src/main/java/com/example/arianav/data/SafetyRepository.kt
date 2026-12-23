@@ -162,8 +162,8 @@ class SafetyRepository {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 10_000
-            readTimeout = 20_000
+            connectTimeout = 8_000
+            readTimeout = 12_000
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             setRequestProperty("Accept", "application/json")

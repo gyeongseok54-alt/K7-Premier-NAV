@@ -2236,7 +2236,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val now = System.currentTimeMillis()
-        if (!force && now - lastSpeedLimitAt < 12_000L) return
+        if (!force && (now - lastSpeedLimitAt < 12_000L || speedLimitJob?.isActive == true)) return
         lastSpeedLimitAt = now
         speedLimitJob?.cancel()
         speedLimitJob = lifecycleScope.launch {
