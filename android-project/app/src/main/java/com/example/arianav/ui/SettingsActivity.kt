@@ -69,26 +69,52 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v1.2.0: 설정 화면은 단계별로 격리 초기화합니다. 어떤 위젯/테마 문제가 있어도 앱이 통째로
+        // 종료되지 않고, 실패 원인을 last_crash.txt에 남긴 뒤 토스트로 알려 줍니다.
         try {
             b = ActivitySettingsBinding.inflate(layoutInflater)
             setContentView(b.root)
-            prefs = AppPreferences(this)
-            llmClient = AriaLlmClient(prefs)
-
-            setupWindow()
-            setupLlmSpinner()
-            setupListeners()
-            bindValues()
-            updatePermissionSummary()
-            updateWakeStatus()
-            renderFavorites()
-            updateRecentsCount()
-            b.versionText.text = "아리아 내비 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n패키지: com.example.arianav\nAndroid SDK 35 / 최소 26 (Android 8.0)"
         } catch (t: Throwable) {
-            // Never crash the app because of the settings screen.
-            AriaApplication.recordStartupError(this, t, "SettingsActivity 시작 실패")
+            AriaApplication.recordStartupError(this, t, "SettingsActivity 레이아웃 인플레이션 실패")
             Toast.makeText(this, "설정 화면을 열지 못했습니다: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             finish()
+            return
+        }
+        try {
+            prefs = AppPreferences(this)
+            llmClient = AriaLlmClient(prefs)
+        } catch (t: Throwable) {
+            AriaApplication.recordStartupError(this, t, "SettingsActivity 기본 저장소 초기화 실패")
+            Toast.makeText(this, "설정을 불러오지 못했습니다: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        safeSetup("창 설정") { setupWindow() }
+        safeSetup("LLM 제공자 목록") { setupLlmSpinner() }
+        safeSetup("화면 값 표시") { bindValues() }
+        safeSetup("리스너 연결") { setupListeners() }
+        safeSetup("권한 요약") { updatePermissionSummary() }
+        safeSetup("상시 듣기 상태") { updateWakeStatus() }
+        safeSetup("즐겨찾기 목록") { renderFavorites() }
+        safeSetup("최근 검색 수") { updateRecentsCount() }
+        safeSetup("버전 표시") {
+            b.versionText.text = "아리아 내비 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n패키지: com.example.arianav\nAndroid SDK 35 / 최소 26 (Android 8.0)"
+        }
+    }
+
+    /** 개별 초기화 단계를 격리한다. 실패해도 나머지 설정 화면은 계속 동작한다. */
+    private fun safeSetup(label: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            try {
+                AriaApplication.recordStartupError(this, t, "SettingsActivity $label 실패")
+            } catch (_: Throwable) {
+            }
+            try {
+                Toast.makeText(this, "설정 일부를 표시하지 못했습니다: $label (${t.javaClass.simpleName})", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -124,7 +150,9 @@ class SettingsActivity : AppCompatActivity() {
         b.voiceVolumeValue.text = "${prefs.voiceVolume}%"
         b.switchWake.isChecked = prefs.wakeEnabled
         b.switch3D.isChecked = prefs.use3D
-        b.switchNight.isChecked = prefs.nightMode
+        b.switchNight.isChecked = !prefs.nightMode
+        b.switchNavStyle.isChecked = prefs.navMapStyle
+        b.switchSafetyAlerts.isChecked = prefs.safetyAlerts
         b.seekMapZoom.progress = (prefs.mapZoom - 10).coerceIn(0, 9)
         b.mapZoomValue.text = "${prefs.mapZoom}단계"
         bindLlmValues()
@@ -268,7 +296,18 @@ class SettingsActivity : AppCompatActivity() {
 
         b.switchNight.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
-            prefs.nightMode = checked
+            // 스위치 ON = 주간 밝은 테마(nightMode=false), OFF = 기본 다크 3D 내비 지도(nightMode=true)
+            prefs.nightMode = !checked
+        }
+
+        b.switchNavStyle.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.navMapStyle = checked
+        }
+
+        b.switchSafetyAlerts.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.safetyAlerts = checked
         }
 
         b.seekMapZoom.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {

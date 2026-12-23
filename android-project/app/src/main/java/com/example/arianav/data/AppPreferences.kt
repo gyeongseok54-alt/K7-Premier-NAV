@@ -217,9 +217,20 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_USE_3D, true)
         set(value) = prefs.edit().putBoolean(KEY_USE_3D, value).apply()
 
+    /** true = 밝은 주간 지도 테마(Liberty), false = 기본 다크 3D 내비 지도(Dark Matter + 내비 스타일) */
     var nightMode: Boolean
-        get() = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        get() = prefs.getBoolean(KEY_NIGHT_MODE, true)
         set(value) = prefs.edit().putBoolean(KEY_NIGHT_MODE, value).apply()
+
+    /** v1.2.0: 한국형 내비게이션 전용 지도 색상/도로 위계 스타일 (기본 켜짐) */
+    var navMapStyle: Boolean
+        get() = prefs.getBoolean(KEY_NAV_MAP_STYLE, true)
+        set(value) = prefs.edit().putBoolean(KEY_NAV_MAP_STYLE, value).apply()
+
+    /** v1.2.0: 과속 단속 카메라·어린이 보호구역 경고/음성 안내 (OSM 참고용, 기본 켜짐) */
+    var safetyAlerts: Boolean
+        get() = prefs.getBoolean(KEY_SAFETY_ALERTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_SAFETY_ALERTS, value).apply()
 
     var mapZoom: Int
         get() = prefs.getInt(KEY_MAP_ZOOM, 15).coerceIn(10, 19)
@@ -309,6 +320,8 @@ class AppPreferences(context: Context) {
         private const val KEY_WAKE_ENABLED = "wake_enabled"
         private const val KEY_USE_3D = "use_3d"
         private const val KEY_NIGHT_MODE = "night_mode"
+        private const val KEY_NAV_MAP_STYLE = "nav_map_style"
+        private const val KEY_SAFETY_ALERTS = "safety_alerts"
         private const val KEY_MAP_ZOOM = "map_zoom"
         private const val KEY_DRIVING_MODE = "driving_mode"
         private const val KEY_LAST_LAT = "last_lat"

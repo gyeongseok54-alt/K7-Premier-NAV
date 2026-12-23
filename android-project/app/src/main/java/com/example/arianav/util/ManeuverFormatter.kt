@@ -92,6 +92,26 @@ object ManeuverFormatter {
         }
     }
 
+    /** 다음 회전 미리보기 등에 쓰는 짧은 행동 라벨. */
+    fun actionFor(kind: ManeuverKind): String = when (kind) {
+        ManeuverKind.DEPART -> "출발"
+        ManeuverKind.ARRIVE -> "도착"
+        ManeuverKind.STRAIGHT -> "직진"
+        ManeuverKind.LEFT -> "좌회전"
+        ManeuverKind.RIGHT -> "우회전"
+        ManeuverKind.SLIGHT_LEFT -> "약간 좌회전"
+        ManeuverKind.SLIGHT_RIGHT -> "약간 우회전"
+        ManeuverKind.SHARP_LEFT -> "급좌회전"
+        ManeuverKind.SHARP_RIGHT -> "급우회전"
+        ManeuverKind.UTURN -> "유턴"
+        ManeuverKind.ROUNDABOUT -> "회전교차로"
+        ManeuverKind.MERGE -> "도로 합류"
+        ManeuverKind.RAMP -> "진출로 진입"
+        ManeuverKind.FORK -> "갈림길"
+        ManeuverKind.WAYPOINT -> "경유지"
+        ManeuverKind.UNKNOWN -> "계속 진행"
+    }
+
     @DrawableRes
     fun iconFor(kind: ManeuverKind): Int = when (kind) {
         ManeuverKind.LEFT, ManeuverKind.SLIGHT_LEFT, ManeuverKind.SHARP_LEFT, ManeuverKind.UTURN -> R.drawable.ic_turn_left

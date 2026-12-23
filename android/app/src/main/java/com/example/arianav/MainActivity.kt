@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -43,6 +44,9 @@ import com.example.arianav.data.Pt
 import com.example.arianav.data.RouteOption
 import com.example.arianav.data.RouteRepository
 import com.example.arianav.data.RouteStep
+import com.example.arianav.data.SafetyPoint
+import com.example.arianav.data.SafetyRepository
+import com.example.arianav.data.SafetyType
 import com.example.arianav.data.SavedPlace
 import com.example.arianav.data.SearchRepository
 import com.example.arianav.databinding.ActivityMainBinding
@@ -56,6 +60,7 @@ import com.example.arianav.ui.SearchAdapter
 import com.example.arianav.ui.SettingsActivity
 import com.example.arianav.util.ChosungMatcher
 import com.example.arianav.util.GeoMath
+import com.example.arianav.util.MapStyleStyler
 import com.example.arianav.util.ManeuverFormatter
 import com.example.arianav.util.ManeuverKind
 import com.example.arianav.voice.AriaAssistant
@@ -86,6 +91,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.lineBlur
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -101,6 +107,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: AppPreferences
     private val searchRepository = SearchRepository()
     private val routeRepository = RouteRepository()
+    private val safetyRepository = SafetyRepository()
 
     private lateinit var speaker: GuidanceSpeaker
     private lateinit var aria: AriaAssistant
@@ -161,6 +168,21 @@ class MainActivity : AppCompatActivity() {
     private var lastRemainingMeters: Double? = null
     private var lastRemainingSeconds: Double? = null
 
+    // v1.2.0 state: origin description, safety alerts, nav map style, heading
+    private var originLabel: String = "지도 중심"
+    private var navStylePref: Boolean = true
+    private var safetyAlertsPref: Boolean = true
+    private var currentHeading: Float = 0f
+    private var safetyPoints: List<SafetyPoint> = emptyList()
+    private val safetyMarkers = mutableListOf<Marker>()
+    private val alertedSafetyKeys = mutableSetOf<String>()
+    private var safetyJob: Job? = null
+    private var safetyBannerJob: Job? = null
+    private var speedLimitJob: Job? = null
+    private var clockJob: Job? = null
+    private var currentSpeedLimit: Int? = null
+    private var lastSpeedLimitAt: Long = 0L
+
     private enum class AssignmentSlot { HOME, COMPANY }
 
     private val locationPermissionLauncher = registerForActivityResult(
@@ -182,13 +204,14 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             pendingLocate = false
-            originCallback?.invoke(mapCenter())
+            if (originCallback != null) {
+                originLabel = mapCenterLabel()
+                originCallback.invoke(mapCenter())
+                toast("위치 권한이 없어 $originLabel 을 출발지로 사용합니다.")
+            }
             if (pendingStartReal) {
                 pendingStartReal = false
-                toast("실제주행 안내에는 위치 권한이 필요합니다.")
-            }
-            if (originCallback != null) {
-                toast("위치 권한이 없어 지도 중심을 출발지로 사용합니다.")
+                showLocationPermissionDialog()
             }
         }
     }
@@ -265,6 +288,8 @@ class MainActivity : AppCompatActivity() {
         llmClient = AriaLlmClient(prefs)
         is3D = prefs.use3D
         styleIsNight = prefs.nightMode
+        navStylePref = prefs.navMapStyle
+        safetyAlertsPref = prefs.safetyAlerts
         b.btn3D.text = if (is3D) "3D" else "2D"
 
         // Restore last known real location (never a fixed demo point).
@@ -455,17 +480,34 @@ class MainActivity : AppCompatActivity() {
             if (pref3d != is3D) {
                 is3D = pref3d
                 b.btn3D.text = if (is3D) "3D" else "2D"
-                if (!navigationActive) map?.animateCamera(CameraUpdateFactory.tiltTo(if (is3D) 50.0 else 0.0))
+                if (!navigationActive) map?.animateCamera(CameraUpdateFactory.tiltTo(if (is3D) 52.0 else 0.0))
             }
-            if (prefs.nightMode != styleIsNight) {
+            if (prefs.nightMode != styleIsNight || prefs.navMapStyle != navStylePref) {
                 loadStyle()
             }
+            if (prefs.safetyAlerts != safetyAlertsPref) {
+                safetyAlertsPref = prefs.safetyAlerts
+                if (!safetyAlertsPref) {
+                    safetyJob?.cancel()
+                    safetyPoints = emptyList()
+                    alertedSafetyKeys.clear()
+                    hideSafetyBanner()
+                } else {
+                    loadSafetyPoints()
+                }
+                refreshMarkers()
+            }
             if (prefs.wakeEnabled) ensureWakeService()
+            startClockTicker()
         } catch (_: Throwable) {
         }
     }
 
     override fun onPause() {
+        try {
+            clockJob?.cancel()
+        } catch (_: Throwable) {
+        }
         mapView?.let { mv ->
             try {
                 mv.onPause()
@@ -598,7 +640,14 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(14) + bars.bottom
             }
             b.navBottomBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = dp(10) + bars.bottom
+                bottomMargin = 0
+                marginStart = 0
+                marginEnd = 0
+            }
+            b.navBottomBar.setPadding(dp(6), dp(6), dp(6), dp(6) + bars.bottom)
+            b.slimTopBar.setPadding(dp(12), dp(6) + bars.top, dp(12), dp(6))
+            b.mapLocationPill.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = dp(72) + bars.bottom
             }
             b.rightControls.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
                 marginEnd = dp(12) + bars.right
@@ -616,8 +665,11 @@ class MainActivity : AppCompatActivity() {
     /** Keeps the guidance card and map banners below the top bar and the AI reply card. */
     private fun applyTopOffsets() {
         val extra = if (b.assistantCard.visibility == View.VISIBLE) dp(92) else 0
-        b.guidanceCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-            topMargin = dp(116) + statusBarInset + extra
+        b.leftHudStack.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            topMargin = dp(50) + statusBarInset
+        }
+        b.safetyBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            topMargin = dp(50) + statusBarInset
         }
         b.mapLoadingBanner.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
             topMargin = dp(118) + statusBarInset + extra
@@ -634,11 +686,11 @@ class MainActivity : AppCompatActivity() {
             width = if (screenWidthDp >= 600) dp(minOf(440, (screenWidthDp * 0.42f).toInt()))
             else screenWidthPx - dp(16)
         }
-        b.guidanceCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-            width = minOf(dp(380), screenWidthPx - dp(24))
+        b.leftHudStack.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+            width = minOf(dp(390), (screenWidthPx * 0.48f).toInt())
         }
         b.routePreviewCard.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-            width = minOf(dp(440), screenWidthPx - dp(24))
+            width = minOf(dp(460), screenWidthPx - dp(24))
         }
     }
 
@@ -707,12 +759,13 @@ class MainActivity : AppCompatActivity() {
                     mapLibreMap.setMinZoomPreference(5.0)
                     mapLibreMap.setMaxZoomPreference(20.0)
                     val hasLast = prefs.lastLat != null && prefs.lastLon != null
-                    val startTarget = if (hasLast) LatLng(prefs.lastLat!!, prefs.lastLon!!) else LatLng(36.3, 127.8)
-                    val startZoom = if (hasLast) 13.5 else 6.5
+                    // GPS 이력이 없으면 기본 위치는 서울시청(37.5665, 126.9780)입니다.
+                    val startTarget = if (hasLast) LatLng(prefs.lastLat!!, prefs.lastLon!!) else LatLng(37.5665, 126.9780)
+                    val startZoom = if (hasLast) 13.5 else 12.0
                     mapLibreMap.cameraPosition = CameraPosition.Builder()
                         .target(startTarget)
                         .zoom(startZoom)
-                        .tilt(if (is3D) 50.0 else 0.0)
+                        .tilt(if (is3D) 52.0 else 0.0)
                         .bearing(0.0)
                         .build()
                     mapLibreMap.addOnMapClickListener {
@@ -749,6 +802,9 @@ class MainActivity : AppCompatActivity() {
                     styleReady = true
                     b.mapLoadingBanner.visibility = View.GONE
                     b.mapErrorBanner.visibility = View.GONE
+                    // v1.2.0: 내비게이션 전용 지도 색상/도로 위계 + 한글 지명 우선 (모두 내부 try/catch)
+                    MapStyleStyler.apply(style, styleIsNight, prefs.navMapStyle)
+                    navStylePref = prefs.navMapStyle
                     setupRouteLayers(style)
                     updateRouteLayers()
                     refreshMarkers()
@@ -769,12 +825,13 @@ class MainActivity : AppCompatActivity() {
         if (style.getSourceAs<GeoJsonSource>(ROUTE_ALT_SOURCE) == null) {
             style.addSource(GeoJsonSource(ROUTE_ALT_SOURCE, emptyFeatureCollection()))
         }
-        if (style.getLayer(ROUTE_CASING_LAYER) == null) {
+        // 대안 경로: 부드러운 슬레이트 그레이 + 얇은 흰 외곽선 (활성 경로 아래에 깔림)
+        if (style.getLayer(ROUTE_ALT_CASING_LAYER) == null) {
             style.addLayer(
-                LineLayer(ROUTE_CASING_LAYER, ROUTE_SOURCE).withProperties(
+                LineLayer(ROUTE_ALT_CASING_LAYER, ROUTE_ALT_SOURCE).withProperties(
                     lineColor("#FFFFFF"),
-                    lineWidth(13f),
-                    lineOpacity(0.92f),
+                    lineWidth(zoomWidth(10 to 4.0, 14 to 7.0, 17 to 10.0, 19 to 13.0)),
+                    lineOpacity(0.85f),
                     lineCap("round"),
                     lineJoin("round")
                 )
@@ -783,9 +840,33 @@ class MainActivity : AppCompatActivity() {
         if (style.getLayer(ROUTE_ALT_LAYER) == null) {
             style.addLayer(
                 LineLayer(ROUTE_ALT_LAYER, ROUTE_ALT_SOURCE).withProperties(
-                    lineColor("#8FA3B8"),
-                    lineWidth(7f),
-                    lineOpacity(0.88f),
+                    lineColor("#8B98A9"),
+                    lineWidth(zoomWidth(10 to 2.0, 14 to 4.5, 17 to 6.5, 19 to 9.0)),
+                    lineOpacity(0.94f),
+                    lineCap("round"),
+                    lineJoin("round")
+                )
+            )
+        }
+        // 활성 경로 (v1.2.0 사진 기준): 넓은 반투명 블루 글로우 → 진한 블루 바디(#007BFF) → 밝은 시안 코어(#58C4FF)
+        if (style.getLayer(ROUTE_GLOW_LAYER) == null) {
+            style.addLayer(
+                LineLayer(ROUTE_GLOW_LAYER, ROUTE_SOURCE).withProperties(
+                    lineColor("#1A73FF"),
+                    lineWidth(zoomWidth(10 to 10.0, 14 to 20.0, 17 to 30.0, 19 to 38.0)),
+                    lineOpacity(0.35f),
+                    lineBlur(zoomWidth(10 to 3.0, 14 to 7.0, 17 to 11.0, 19 to 14.0)),
+                    lineCap("round"),
+                    lineJoin("round")
+                )
+            )
+        }
+        if (style.getLayer(ROUTE_CASING_LAYER) == null) {
+            style.addLayer(
+                LineLayer(ROUTE_CASING_LAYER, ROUTE_SOURCE).withProperties(
+                    lineColor("#0048B5"),
+                    lineWidth(zoomWidth(10 to 5.0, 14 to 10.5, 17 to 16.0, 19 to 20.5)),
+                    lineOpacity(2f.coerceAtMost(1f)),
                     lineCap("round"),
                     lineJoin("round")
                 )
@@ -794,15 +875,36 @@ class MainActivity : AppCompatActivity() {
         if (style.getLayer(ROUTE_LAYER) == null) {
             style.addLayer(
                 LineLayer(ROUTE_LAYER, ROUTE_SOURCE).withProperties(
-                    lineColor("#1D6FF2"),
-                    lineWidth(8f),
+                    lineColor("#007BFF"),
+                    lineWidth(zoomWidth(10 to 4.0, 14 to 8.5, 17 to 13.0, 19 to 17.0)),
                     lineOpacity(1f),
                     lineCap("round"),
                     lineJoin("round")
                 )
             )
         }
+        if (style.getLayer(ROUTE_CORE_LAYER) == null) {
+            style.addLayer(
+                LineLayer(ROUTE_CORE_LAYER, ROUTE_SOURCE).withProperties(
+                    lineColor("#58C4FF"),
+                    lineWidth(zoomWidth(10 to 1.2, 14 to 2.8, 17 to 4.6, 19 to 6.2)),
+                    lineOpacity(0.95f),
+                    lineCap("round"),
+                    lineJoin("round")
+                )
+            )
+        }
     }
+
+    /** 줌 레벨별 선 두께 보간식 (저줌 얇게 → 고줌 굵게). */
+    private fun zoomWidth(vararg stops: Pair<Number, Number>): org.maplibre.android.style.expressions.Expression =
+        org.maplibre.android.style.expressions.Expression.interpolate(
+            org.maplibre.android.style.expressions.Expression.exponential(1.35),
+            org.maplibre.android.style.expressions.Expression.zoom(),
+            *stops.map {
+                org.maplibre.android.style.expressions.Expression.stop(it.first, it.second)
+            }.toTypedArray()
+        )
 
     private fun updateRouteLayers() {
         if (!styleReady) return
@@ -839,22 +941,24 @@ class MainActivity : AppCompatActivity() {
     private fun refreshMarkers() {
         val m = map ?: return
         if (!mapReady) return
-        listOfNotNull(currentLocationMarker, originMarker, destinationMarker).forEach {
+        (listOfNotNull(currentLocationMarker, originMarker, destinationMarker) + safetyMarkers).forEach {
             try {
                 m.removeMarker(it)
             } catch (_: Exception) {
             }
         }
+        safetyMarkers.clear()
         currentLocationMarker = null
         originMarker = null
         destinationMarker = null
 
         currentLat?.let { lat ->
             currentLon?.let { lon ->
+                val icon = if (navigationActive) headingIconFor(currentHeading) else iconFor(R.drawable.ic_marker_location, 44)
                 currentLocationMarker = m.addMarker(
                     MarkerOptions()
                         .position(LatLng(lat, lon))
-                        .icon(iconFor(R.drawable.ic_marker_location, 30))
+                        .icon(icon)
                 )
             }
         }
@@ -865,7 +969,7 @@ class MainActivity : AppCompatActivity() {
                 originMarker = m.addMarker(
                     MarkerOptions()
                         .position(LatLng(origin.lat, origin.lon))
-                        .icon(iconFor(R.drawable.ic_marker_origin, 26))
+                        .icon(iconFor(R.drawable.ic_marker_origin, 28))
                 )
             }
         }
@@ -876,6 +980,39 @@ class MainActivity : AppCompatActivity() {
                     .title(dest.name)
                     .icon(iconFor(R.drawable.ic_marker_dest, 42))
             )
+        }
+        // v1.2.0: 과속 단속 카메라 / 어린이 보호구역 마커 (OSM 공개 데이터 참고용)
+        if (prefs.safetyAlerts) {
+            safetyPoints.take(80).forEach { p ->
+                try {
+                    val isCamera = p.type == SafetyType.CAMERA
+                    val resId = if (isCamera) R.drawable.ic_safety_camera else R.drawable.ic_safety_school
+                    val marker = m.addMarker(
+                        MarkerOptions()
+                            .position(LatLng(p.lat, p.lon))
+                            .title(p.name)
+                            .icon(iconFor(resId, if (isCamera) 30 else 28))
+                    )
+                    safetyMarkers.add(marker)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    /** 진행 방향(bearing)에 맞춰 회전한 파란 화살표 위치 마커 아이콘. 10° 단위로 캐시합니다. */
+    private fun headingIconFor(bearing: Float): Icon {
+        val bucket = ((((bearing % 360f) + 360f) % 360f + 5f) / 10f).toInt() * 10 % 360
+        val key = -100000 - bucket
+        return iconCache.getOrPut(key) {
+            val drawable = ContextCompat.getDrawable(this, R.drawable.ic_marker_location)!!
+            val px = dp(44)
+            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.rotate(bucket.toFloat(), px / 2f, px / 2f)
+            drawable.setBounds(0, 0, px, px)
+            drawable.draw(canvas)
+            IconFactory.getInstance(this).fromBitmap(bitmap)
         }
     }
 
@@ -908,8 +1045,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun mapCenter(): Pt {
         val target = map?.cameraPosition?.target
-        return if (target != null) Pt(target.latitude, target.longitude) else Pt(36.3, 127.8)
+        return if (target != null) Pt(target.latitude, target.longitude) else DEFAULT_ORIGIN
     }
+
+    private fun mapCenterLabel(): String = if (mapReady) "지도 중심" else "서울시청(기본 위치)"
 
     // ---------------------------------------------------------------- Search UI
 
@@ -993,13 +1132,19 @@ class MainActivity : AppCompatActivity() {
         b.chipCafe.setOnClickListener { performCategorySearch(NearbyCategory.CAFE) }
         b.chipConvenience.setOnClickListener { performCategorySearch(NearbyCategory.CONVENIENCE) }
 
+        b.btnHomeTop.setOnClickListener { confirmLeaveNav { quickPlaceOrAssign(AssignmentSlot.HOME) } }
+        b.dockMenu.setOnClickListener { showNavMenu() }
+        b.dockSearch.setOnClickListener { confirmLeaveNav { openSearchPanel() } }
+        b.dockFavorites.setOnClickListener { confirmLeaveNav { showFavoritesList() } }
+        b.dockRecent.setOnClickListener { confirmLeaveNav { showRecentList() } }
+
         b.btnRetryMap.setOnClickListener { onRetryMapClicked() }
         b.btn3D.setOnClickListener { set3DState(!is3D) }
         b.btnNorth.setOnClickListener { toggleNorthLock() }
         b.btnZoomIn.setOnClickListener { zoomBy(true) }
         b.btnZoomOut.setOnClickListener { zoomBy(false) }
         b.btnLocate.setOnClickListener { locateMe() }
-        b.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        b.btnSettings.setOnClickListener { openSettingsSafely() }
         b.btnAria.setOnClickListener { startAriaListening() }
         b.btnAssistantClose.setOnClickListener { hideAssistantCard() }
 
@@ -1010,6 +1155,10 @@ class MainActivity : AppCompatActivity() {
                 routes = emptyList()
                 routeLoading = false
                 b.routePreviewCard.visibility = View.GONE
+                safetyJob?.cancel()
+                safetyPoints = emptyList()
+                alertedSafetyKeys.clear()
+                hideSafetyBanner()
                 updateRouteLayers()
                 refreshMarkers()
             }
@@ -1017,7 +1166,10 @@ class MainActivity : AppCompatActivity() {
         b.btnStartSimulation.setOnClickListener { startSimulation() }
         b.btnStartReal.setOnClickListener { startRealDriving() }
         b.btnPauseResume.setOnClickListener { toggleSimulationPause() }
-        b.btnSpeed.setOnClickListener { cycleSimulationSpeed() }
+        b.btnSpeed1.setOnClickListener { setSimulationMultiplier(1) }
+        b.btnSpeed2.setOnClickListener { setSimulationMultiplier(2) }
+        b.btnSpeed5.setOnClickListener { setSimulationMultiplier(5) }
+        b.btnSpeed10.setOnClickListener { setSimulationMultiplier(10) }
         b.btnEndNav.setOnClickListener { confirmStopNavigation() }
     }
 
@@ -1157,7 +1309,9 @@ class MainActivity : AppCompatActivity() {
                     searchAdapter.submit(emptyList())
                     b.searchStatusText.text = assignmentPrefix(error.message ?: "검색 서비스에 연결하지 못했습니다.")
                 } else {
-                    b.searchStatusText.text = assignmentPrefix("로컬 검색 ${local.size}곳 · 온라인 검색은 연결하지 못했습니다.")
+                    b.searchStatusText.text = assignmentPrefix(
+                        "로컬 주요 거점·즐겨찾기·최근 ${local.size}곳 · ${error.message ?: "온라인 검색 연결 실패"}"
+                    )
                 }
             }
         }
@@ -1292,17 +1446,21 @@ class MainActivity : AppCompatActivity() {
         b.routePreviewCard.visibility = View.VISIBLE
         b.navBottomBar.visibility = View.GONE
         b.previewDestination.text = destination.name
+        b.previewOrigin.text = "출발: $originLabel"
         b.previewSummary.text = "실제 도로 경로를 계산하는 중…"
         b.previewDetail.text = destination.address
         b.alternativeContainer.removeAllViews()
-        b.btnStartSimulation.isEnabled = false
-        b.btnStartReal.isEnabled = false
     }
 
+    /**
+     * 출발지 우선순위: 실제/최근 GPS 위치 → 현재 지도 중심 → 기본 위치(서울시청 37.5665, 126.9780).
+     * 어떤 출발지를 썼는지 originLabel 로 미리보기 카드와 토스트에 명확히 표시합니다.
+     */
     private fun resolveOrigin(callback: (Pt) -> Unit) {
         val lat = currentLat
         val lon = currentLon
         if (lat != null && lon != null) {
+            originLabel = "최근 확인 위치(GPS)"
             callback(Pt(lat, lon))
             return
         }
@@ -1323,20 +1481,32 @@ class MainActivity : AppCompatActivity() {
         try {
             fused.lastLocation.addOnSuccessListener { loc ->
                 if (loc != null) {
+                    originLabel = "현재 위치(GPS)"
                     setCurrentLocation(loc.latitude, loc.longitude, moveCamera = false)
                     callback(Pt(loc.latitude, loc.longitude))
                 } else {
                     fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                         .addOnSuccessListener { fresh ->
                             if (fresh != null) {
+                                originLabel = "현재 위치(GPS)"
                                 setCurrentLocation(fresh.latitude, fresh.longitude, moveCamera = false)
                                 callback(Pt(fresh.latitude, fresh.longitude))
-                            } else callback(mapCenter())
+                            } else {
+                                originLabel = mapCenterLabel()
+                                callback(mapCenter())
+                            }
                         }
-                        .addOnFailureListener { callback(mapCenter()) }
+                        .addOnFailureListener {
+                            originLabel = mapCenterLabel()
+                            callback(mapCenter())
+                        }
                 }
-            }.addOnFailureListener { callback(mapCenter()) }
+            }.addOnFailureListener {
+                originLabel = mapCenterLabel()
+                callback(mapCenter())
+            }
         } catch (_: SecurityException) {
+            originLabel = mapCenterLabel()
             callback(mapCenter())
         }
     }
@@ -1354,16 +1524,21 @@ class MainActivity : AppCompatActivity() {
                 prefs.addRecent(destination)
                 updateRouteLayers()
                 refreshMarkers()
+                loadSafetyPoints(selectedRoute)
                 if (isReroute && navigationActive && !simulationMode) {
                     speaker.speak("새 경로로 다시 안내합니다.", force = true)
+                    val step = selectedRoute?.nextStep(0.0)
                     updatePreviewCard()
-                    updateGuidance(selectedRoute?.nextStep(0.0), selectedRoute?.nextStep(0.0)?.alongStartMeters ?: 0.0, "실제주행")
+                    updateGuidance(step, step?.alongStartMeters ?: 0.0, "실제주행", nextAfter(selectedRoute, step))
                     return@launch
                 }
                 updatePreviewCard()
-                if (!navigationActive) fitSelectedRoute()
-                b.btnStartSimulation.isEnabled = true
-                b.btnStartReal.isEnabled = true
+                if (!navigationActive) {
+                    fitSelectedRoute()
+                    if (originLabel != "현재 위치(GPS)" && originLabel != "최근 확인 위치(GPS)") {
+                        toast("출발지: $originLabel 기준으로 경로를 계산했습니다.")
+                    }
+                }
             }.onFailure { error ->
                 routeLoading = false
                 rerouting = false
@@ -1372,9 +1547,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     b.previewSummary.text = "경로를 찾지 못했습니다"
                     b.previewDetail.text = error.message ?: "네트워크 연결을 확인해 주세요."
-                    b.btnStartSimulation.isEnabled = false
-                    b.btnStartReal.isEnabled = false
-                    toast(error.message ?: "경로를 불러오지 못했습니다.")
+                    toast((error.message ?: "경로를 불러오지 못했습니다.") + " 모의주행/안내 시작을 다시 눌러 재시도할 수 있습니다.")
                 }
             }
         }
@@ -1386,23 +1559,25 @@ class MainActivity : AppCompatActivity() {
         routeLoading = false
         b.routePreviewCard.visibility = if (navigationActive) View.GONE else View.VISIBLE
         b.previewDestination.text = dest.name
+        b.previewOrigin.text = "출발: $originLabel"
         b.previewSummary.text = "${route.summary} · ${GeoMath.formatDuration(route.durationSeconds)} · ${GeoMath.formatDistance(route.distanceMeters)}"
         val first = route.steps.drop(1).firstOrNull { it.kind != ManeuverKind.ARRIVE } ?: route.steps.lastOrNull()
         b.previewDetail.text = "첫 안내: ${first?.instruction ?: "경로를 따라 이동"}"
-        b.btnStartSimulation.isEnabled = true
-        b.btnStartReal.isEnabled = true
         b.alternativeContainer.removeAllViews()
         routes.forEachIndexed { index, option ->
             val selected = index == selectedRouteIndex
+            val viaLine = option.via.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""
             val view = TextView(this).apply {
-                text = "${option.summary}\n${GeoMath.formatDuration(option.durationSeconds)} · ${GeoMath.formatDistance(option.distanceMeters)}"
+                text = "${option.summary}\n${GeoMath.formatDuration(option.durationSeconds)} · ${GeoMath.formatDistance(option.distanceMeters)}$viaLine"
                 textSize = 12f
-                gravity = Gravity.CENTER
-                maxLines = 2
+                gravity = Gravity.START
+                maxLines = 3
+                minWidth = dp(132)
+                setLineSpacing(dp(2).toFloat(), 1.04f)
                 setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(ContextCompat.getColor(this@MainActivity, if (selected) R.color.teal_600 else R.color.text_primary))
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (selected) R.color.start_blue else R.color.text_primary))
                 setBackgroundResource(if (selected) R.drawable.bg_alt_selected else R.drawable.bg_alt_normal)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setPadding(dp(12), dp(9), dp(12), dp(9))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -1431,7 +1606,7 @@ class MainActivity : AppCompatActivity() {
         is3D = enabled
         prefs.use3D = enabled
         b.btn3D.text = if (enabled) "3D" else "2D"
-        map?.animateCamera(CameraUpdateFactory.tiltTo(if (enabled) 50.0 else 0.0))
+        map?.animateCamera(CameraUpdateFactory.tiltTo(if (enabled) 52.0 else 0.0))
         if (speak) speaker.speak(if (enabled) "3D 보기로 전환했습니다." else "2D 보기로 전환했습니다.", force = false)
     }
 
@@ -1502,7 +1677,7 @@ class MainActivity : AppCompatActivity() {
                     CameraPosition.Builder()
                         .target(LatLng(lat, lon))
                         .zoom(prefs.mapZoom.toDouble())
-                        .tilt(if (is3D) 50.0 else 0.0)
+                        .tilt(if (is3D) 52.0 else 0.0)
                         .bearing(if (northLocked) 0.0 else map?.cameraPosition?.bearing ?: 0.0)
                         .build()
                 )
@@ -1519,6 +1694,10 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Simulation & real driving
 
     private fun startSimulation(announce: Boolean = true) {
+        if (routeLoading) {
+            toast("경로를 계산 중입니다. 잠시 후 다시 눌러 주세요.")
+            return
+        }
         val route = selectedRoute
         val dest = selectedDestination
         if (route == null || dest == null) {
@@ -1534,17 +1713,13 @@ class MainActivity : AppCompatActivity() {
         prefs.drivingMode = "simulation"
         simulationMode = true
         navigationActive = true
-        b.routePreviewCard.visibility = View.GONE
-        b.navBottomBar.visibility = View.VISIBLE
-        b.guidanceCard.visibility = View.VISIBLE
-        b.quickScroll.visibility = View.GONE
-        b.simControls.visibility = View.VISIBLE
-        b.realModeBadge.visibility = View.GONE
-        b.btnSpeed.text = "1x"
+        currentHeading = 0f
+        enterNavigationUi(simulation = true, dest = dest)
+        updateSpeedChips(1)
         b.btnPauseResume.setImageResource(R.drawable.ic_pause)
-        b.navDestinationText.text = dest.name
         b.guidanceMode.text = "모의주행"
         selectedOrigin = route.points.first()
+        if (safetyPoints.isEmpty()) loadSafetyPoints(route)
         refreshMarkers()
         if (announce) speaker.announceStart(dest.name)
 
@@ -1572,22 +1747,26 @@ class MainActivity : AppCompatActivity() {
         // Do not overwrite the real GPS fix used as the next route origin.
         simLat = state.lat
         simLon = state.lon
-        updateLocationMarkerOnly(state.lat, state.lon)
+        currentHeading = state.bearing
+        updateLocationMarkerOnly(state.lat, state.lon, state.bearing)
+        updateLocationPill(state.lat, state.lon)
 
         b.speedText.text = state.speedKmh.roundToInt().toString()
         lastRemainingMeters = state.remainingMeters
         lastRemainingSeconds = state.remainingSeconds
-        b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(state.remainingMeters)}"
-        b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(state.remainingSeconds)}"
-        b.navEtaText.text = "도착 ${GeoMath.formatEta(state.remainingSeconds)}"
-        b.guidanceMode.text = "모의주행 ${state.multiplier}x"
-        b.btnSpeed.text = "${state.multiplier}x"
+        b.navRemainingText.text = GeoMath.formatDistance(state.remainingMeters)
+        b.navTimeText.text = GeoMath.formatDuration(state.remainingSeconds)
+        b.navEtaText.text = GeoMath.formatEta(state.remainingSeconds)
+        b.navProgress.progress = (state.progress * 1000f).roundToInt().coerceIn(0, 1000)
+        if (simulationEngine?.isPaused != true) b.guidanceMode.text = "모의주행 ${state.multiplier}x"
 
         val step = state.nextStep
-        updateGuidance(step, state.nextStepDistanceMeters, dest.name)
+        updateGuidance(step, state.nextStepDistanceMeters, dest.name, nextAfter(selectedRoute, step))
         if (step != null) {
             speaker.announceApproach(step.instruction, state.nextStepDistanceMeters, step.index)
         }
+        checkSafetyAlerts(state.lat, state.lon, state.bearing)
+        refreshSpeedLimit(state.lat, state.lon)
         followCamera(state.lat, state.lon, state.bearing)
     }
 
@@ -1605,20 +1784,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cycleSimulationSpeed() {
+    private fun setSimulationMultiplier(value: Int) {
         val engine = simulationEngine ?: return
         if (!simulationMode) return
-        engine.cycleMultiplier()
-        b.btnSpeed.text = "${engine.multiplier}x"
-        b.guidanceMode.text = "모의주행 ${engine.multiplier}x"
+        engine.setMultiplier(value)
+        updateSpeedChips(engine.multiplier)
+        if (!engine.isPaused) b.guidanceMode.text = "모의주행 ${engine.multiplier}x"
     }
 
-    private fun updateGuidance(step: RouteStep?, distanceMeters: Double, destinationName: String) {
+    private fun updateSpeedChips(selected: Int) {
+        try {
+            val chips = listOf(1 to b.btnSpeed1, 2 to b.btnSpeed2, 5 to b.btnSpeed5, 10 to b.btnSpeed10)
+            chips.forEach { (value, chip) ->
+                val on = value == selected
+                chip.setBackgroundResource(if (on) R.drawable.bg_step_chip_selected else R.drawable.bg_step_chip_dark)
+                chip.setTextColor(if (on) 0xFFFFFFFF.toInt() else 0xFFE2E8F0.toInt())
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateGuidance(
+        step: RouteStep?,
+        distanceMeters: Double,
+        destinationName: String,
+        nextStep: RouteStep? = null
+    ) {
         if (step == null) {
             b.guidanceDistance.text = "—"
             b.guidanceInstruction.text = "목적지까지 이동"
             b.guidanceRoad.text = destinationName
             b.guidanceIcon.setImageResource(R.drawable.ic_straight)
+            b.guidanceNextBar.visibility = View.GONE
             return
         }
         if (step.kind == ManeuverKind.ARRIVE) {
@@ -1631,6 +1828,24 @@ class MainActivity : AppCompatActivity() {
             b.guidanceRoad.text = step.roadName.ifBlank { "다음 안내" }
         }
         b.guidanceIcon.setImageResource(ManeuverFormatter.iconFor(step.kind))
+
+        // 다음 다음 회전 미리보기: "↳ 300 m 좌회전 · 도로명"
+        if (step.kind != ManeuverKind.ARRIVE && nextStep != null) {
+            val nextDist = (nextStep.alongStartMeters - step.alongStartMeters).coerceAtLeast(0.0)
+            val action = if (nextStep.kind == ManeuverKind.ARRIVE) "목적지 도착" else ManeuverFormatter.actionFor(nextStep.kind)
+            val road = nextStep.roadName.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+            b.guidanceNextText.text = "${GeoMath.formatDistance(nextDist)} $action$road"
+            b.guidanceNextBar.visibility = View.VISIBLE
+        } else {
+            b.guidanceNextBar.visibility = View.GONE
+        }
+    }
+
+    /** 현재 안내 단계 다음에 나올 의미 있는 회전을 찾습니다. */
+    private fun nextAfter(route: RouteOption?, step: RouteStep?): RouteStep? {
+        if (route == null || step == null) return null
+        val after = route.steps.filter { it.index > step.index && it.kind != ManeuverKind.DEPART }
+        return after.firstOrNull { it.kind != ManeuverKind.ARRIVE } ?: after.firstOrNull()
     }
 
     private fun followCamera(lat: Double, lon: Double, bearingDegrees: Float) {
@@ -1639,13 +1854,24 @@ class MainActivity : AppCompatActivity() {
         val cam = CameraPosition.Builder()
             .target(LatLng(lat, lon))
             .zoom(16.3)
-            .tilt(if (is3D) 50.0 else 0.0)
+            .tilt(if (is3D) 52.0 else 0.0)
             .bearing(if (northLocked) 0.0 else bearingDegrees.toDouble())
             .build()
         m.moveCamera(CameraUpdateFactory.newCameraPosition(cam))
     }
 
+    private fun applyNavigationPadding(active: Boolean) {
+        try {
+            if (active) map?.setPadding(dp(6), dp(150), dp(6), dp(230)) else map?.setPadding(0, 0, 0, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun startRealDriving() {
+        if (routeLoading) {
+            toast("경로를 계산 중입니다. 잠시 후 다시 눌러 주세요.")
+            return
+        }
         val route = selectedRoute
         val dest = selectedDestination
         if (route == null || dest == null) {
@@ -1661,10 +1887,9 @@ class MainActivity : AppCompatActivity() {
         if (!isGpsEnabled()) {
             AlertDialog.Builder(this)
                 .setTitle("GPS가 꺼져 있습니다")
-                .setMessage("실제주행 안내를 사용하려면 위치 서비스(GPS)를 켜 주세요.")
-                .setPositiveButton("설정 열기") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                }
+                .setMessage("실제주행 안내를 사용하려면 위치 서비스(GPS)를 켜 주세요.\n지금 모의주행으로 전환할 수도 있습니다.")
+                .setPositiveButton("설정 열기") { _, _ -> openLocationSettingsSafely() }
+                .setNeutralButton("모의주행 전환") { _, _ -> startSimulation() }
                 .setNegativeButton("닫기", null)
                 .show()
             return
@@ -1679,6 +1904,35 @@ class MainActivity : AppCompatActivity() {
         beginRealDriving()
     }
 
+    private fun showLocationPermissionDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("위치 권한이 필요합니다")
+            .setMessage("실제주행 안내에는 위치 권한이 필요합니다.\n앱 설정에서 권한을 허용하거나, 지금 모의주행으로 전환할 수 있습니다.")
+            .setPositiveButton("설정 열기") { _, _ -> openAppSettingsSafely() }
+            .setNeutralButton("모의주행 전환") { _, _ -> startSimulation() }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    private fun openLocationSettingsSafely() {
+        try {
+            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        } catch (_: Throwable) {
+            toast("위치 설정 화면을 열지 못했습니다. 기기 설정에서 위치를 켜 주세요.")
+        }
+    }
+
+    private fun openAppSettingsSafely() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Throwable) {
+            toast("앱 설정 화면을 열지 못했습니다. 기기 설정에서 위치 권한을 허용해 주세요.")
+        }
+    }
+
     private fun beginRealDriving() {
         val route = selectedRoute ?: return
         val dest = selectedDestination ?: return
@@ -1689,23 +1943,24 @@ class MainActivity : AppCompatActivity() {
         navigationActive = true
         rerouting = false
         lastRerouteAt = 0L
+        currentHeading = 0f
         selectedOrigin = currentPt() ?: route.points.first()
-        b.routePreviewCard.visibility = View.GONE
-        b.navBottomBar.visibility = View.VISIBLE
-        b.guidanceCard.visibility = View.VISIBLE
-        b.quickScroll.visibility = View.GONE
-        b.simControls.visibility = View.GONE
-        b.realModeBadge.visibility = View.VISIBLE
-        b.navDestinationText.text = dest.name
+        enterNavigationUi(simulation = false, dest = dest)
         b.guidanceMode.text = "실제주행"
         b.speedText.text = "0"
         lastRemainingMeters = route.distanceMeters
         lastRemainingSeconds = route.durationSeconds
-        b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(route.distanceMeters)}"
-        b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(route.durationSeconds)}"
-        b.navEtaText.text = "도착 ${GeoMath.formatEta(route.durationSeconds)}"
-        updateGuidance(route.nextStep(0.0), route.distanceMeters, dest.name)
+        b.navRemainingText.text = GeoMath.formatDistance(route.distanceMeters)
+        b.navTimeText.text = GeoMath.formatDuration(route.durationSeconds)
+        b.navEtaText.text = GeoMath.formatEta(route.durationSeconds)
+        val firstStep = route.nextStep(0.0)
+        updateGuidance(firstStep, route.distanceMeters, dest.name, nextAfter(route, firstStep))
+        if (safetyPoints.isEmpty()) loadSafetyPoints(route)
         refreshMarkers()
+        currentPt()?.let { p ->
+            updateLocationPill(p.lat, p.lon)
+            refreshSpeedLimit(p.lat, p.lon, force = true)
+        }
 
         val intent = Intent(this, NavigationForegroundService::class.java).apply {
             action = NavigationForegroundService.ACTION_START
@@ -1722,7 +1977,9 @@ class MainActivity : AppCompatActivity() {
         currentLat = loc.lat
         currentLon = loc.lon
         prefs.saveLastPosition(loc.lat, loc.lon)
-        updateLocationMarkerOnly(loc.lat, loc.lon)
+        currentHeading = if (loc.bearing > 0f) loc.bearing else currentHeading
+        updateLocationMarkerOnly(loc.lat, loc.lon, currentHeading)
+        updateLocationPill(loc.lat, loc.lon)
 
         val here = Pt(loc.lat, loc.lon)
         val projection = GeoMath.projectToPolyline(here, route.points, route.cumulative)
@@ -1736,16 +1993,27 @@ class MainActivity : AppCompatActivity() {
         b.speedText.text = speedKmh.roundToInt().toString()
         lastRemainingMeters = remainingMeters
         lastRemainingSeconds = remainingSeconds
-        b.navRemainingText.text = "남은 거리 ${GeoMath.formatDistance(remainingMeters)}"
-        b.navTimeText.text = "남은 시간 ${GeoMath.formatDuration(remainingSeconds)}"
-        b.navEtaText.text = "도착 ${GeoMath.formatEta(remainingSeconds)}"
+        b.navRemainingText.text = GeoMath.formatDistance(remainingMeters)
+        b.navTimeText.text = GeoMath.formatDuration(remainingSeconds)
+        b.navEtaText.text = GeoMath.formatEta(remainingSeconds)
+        b.navProgress.progress = if (total > 0.0) ((along / total) * 1000.0).roundToInt().coerceIn(0, 1000) else 0
         b.guidanceMode.text = "실제주행"
 
         val step = route.nextStep(along)
         val stepDist = if (step != null) (step.alongStartMeters - along).coerceAtLeast(0.0) else remainingMeters
-        updateGuidance(step, stepDist, dest.name)
+        updateGuidance(step, stepDist, dest.name, nextAfter(route, step))
         if (step != null) speaker.announceApproach(step.instruction, stepDist, step.index)
-        followCamera(loc.lat, loc.lon, if (loc.bearing > 0f) loc.bearing else 0f)
+        checkSafetyAlerts(loc.lat, loc.lon, currentHeading)
+        refreshSpeedLimit(loc.lat, loc.lon)
+        followCamera(loc.lat, loc.lon, currentHeading)
+
+        // 도착 판정
+        if (remainingMeters < 35.0 && along > 20.0) {
+            speaker.announceArrival(dest.name)
+            toast("목적지에 도착했습니다.")
+            stopNavigation(arrived = true)
+            return
+        }
 
         // Route deviation: > 60 m from polyline, 15 s cooldown.
         if (projection != null && projection.distanceMeters > 60.0 && !rerouting) {
@@ -1772,23 +2040,261 @@ class MainActivity : AppCompatActivity() {
         return speed.toFloat().coerceIn(0f, 180f)
     }
 
-    private fun updateLocationMarkerOnly(lat: Double, lon: Double) {
+    private fun updateLocationMarkerOnly(lat: Double, lon: Double, headingDeg: Float? = null) {
         val m = map ?: return
+        val icon = if (headingDeg != null && navigationActive) headingIconFor(headingDeg)
+        else iconFor(R.drawable.ic_marker_location, 48)
         val marker = currentLocationMarker
         if (marker == null) {
             currentLocationMarker = m.addMarker(
                 MarkerOptions()
                     .position(LatLng(lat, lon))
-                    .icon(iconFor(R.drawable.ic_marker_location, 30))
+                    .icon(icon)
             )
         } else {
             try {
+                marker.setIcon(icon)
                 marker.position = LatLng(lat, lon)
                 m.updateMarker(marker)
             } catch (_: Exception) {
                 refreshMarkers()
             }
         }
+    }
+
+    // ---------------------------------------------------------------- v1.2.0 driving HUD / safety
+
+    private fun enterNavigationUi(simulation: Boolean, dest: Place) {
+        try {
+            b.routePreviewCard.visibility = View.GONE
+            b.topContainer.visibility = View.GONE
+            b.slimTopBar.visibility = View.VISIBLE
+            b.leftHudStack.visibility = View.VISIBLE
+            b.guidanceCard.visibility = View.VISIBLE
+            b.tripCard.visibility = View.VISIBLE
+            b.speedCard.visibility = View.VISIBLE
+            b.navBottomBar.visibility = View.VISIBLE
+            b.mapLocationPill.visibility = View.VISIBLE
+            b.simControls.visibility = if (simulation) View.VISIBLE else View.GONE
+            b.realModeBadge.visibility = if (simulation) View.GONE else View.VISIBLE
+            b.topStatusText.text = if (simulation) "모의주행" else "GPS"
+            b.quickScroll.visibility = View.GONE
+            b.navDestinationText.text = dest.name
+            b.navProgress.progress = 0
+            b.speedLimitText.text = "--"
+            b.safetyBanner.visibility = View.GONE
+        } catch (_: Throwable) {
+        }
+        currentSpeedLimit = null
+        lastSpeedLimitAt = 0L
+        alertedSafetyKeys.clear()
+        hideSafetyBanner()
+        applyNavigationPadding(true)
+        mapLocationPillText("현재 위치 확인 중…")
+        updateClock()
+    }
+
+    private fun exitNavigationUi() {
+        try {
+            b.slimTopBar.visibility = View.GONE
+            b.leftHudStack.visibility = View.GONE
+            b.guidanceCard.visibility = View.GONE
+            b.tripCard.visibility = View.GONE
+            b.speedCard.visibility = View.GONE
+            b.navBottomBar.visibility = View.GONE
+            b.mapLocationPill.visibility = View.GONE
+            b.simControls.visibility = View.GONE
+            b.realModeBadge.visibility = View.GONE
+            b.topContainer.visibility = View.VISIBLE
+            b.quickScroll.visibility = View.VISIBLE
+            b.guidanceNextBar.visibility = View.GONE
+        } catch (_: Throwable) {
+        }
+        hideSafetyBanner()
+        applyNavigationPadding(false)
+    }
+
+    private fun updateClock() {
+        try {
+            val text = java.text.SimpleDateFormat("a h:mm", Locale.KOREA).format(java.util.Date())
+            b.topClockText.text = text
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun startClockTicker() {
+        try {
+            clockJob?.cancel()
+            clockJob = lifecycleScope.launch {
+                while (isActive) {
+                    updateClock()
+                    delay(1000)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun mapLocationPillText(text: String) {
+        try {
+            b.mapLocationPill.text = text
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateLocationPill(lat: Double, lon: Double) {
+        val area = currentAreaSummary
+        mapLocationPillText(if (!area.isNullOrBlank()) area else "현재 위치 확인 중…")
+        refreshAreaSummary(lat, lon)
+    }
+
+    /** 경로 주변의 과속 단속 카메라·어린이 보호구역(OSM) 조회 */
+    private fun loadSafetyPoints(route: RouteOption? = selectedRoute) {
+        safetyJob?.cancel()
+        if (route == null || !prefs.safetyAlerts) {
+            safetyPoints = emptyList()
+            refreshMarkers()
+            return
+        }
+        val pts = route.points
+        if (pts.size < 2) return
+        safetyJob = lifecycleScope.launch {
+            val result = try {
+                safetyRepository.fetchAlongRoute(pts)
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (!isActive) return@launch
+            result.onSuccess { list ->
+                safetyPoints = list
+                alertedSafetyKeys.clear()
+                refreshMarkers()
+            }.onFailure {
+                safetyPoints = emptyList()
+            }
+        }
+    }
+
+    /** 주행 중 전방 450m 이내 단속 카메라/어린이 보호구역 접근 시 배지 + 한국어 TTS 1회 안내 */
+    private fun checkSafetyAlerts(lat: Double, lon: Double, heading: Float) {
+        if (!navigationActive || !prefs.safetyAlerts || safetyPoints.isEmpty()) return
+        var nearest: SafetyPoint? = null
+        var nearestDist = Double.MAX_VALUE
+        for (p in safetyPoints) {
+            if (p.key() in alertedSafetyKeys) continue
+            val d = GeoMath.haversine(lat, lon, p.lat, p.lon)
+            if (d > ALERT_RANGE_METERS) continue
+            val brg = GeoMath.bearing(Pt(lat, lon), p.toPt()).toFloat()
+            var diff = kotlin.math.abs(brg - heading) % 360f
+            if (diff > 180f) diff = 360f - diff
+            if (diff > 85f && d > 120.0) continue
+            if (d < nearestDist) {
+                nearestDist = d
+                nearest = p
+            }
+        }
+        val p = nearest ?: return
+        alertedSafetyKeys.add(p.key())
+        val isCamera = p.type == SafetyType.CAMERA
+        val distText = GeoMath.formatDistance(nearestDist)
+        try {
+            b.safetyAlertIcon.setImageResource(if (isCamera) R.drawable.ic_safety_camera else R.drawable.ic_safety_school)
+            b.safetyAlertText.text = (if (isCamera) "과속 단속 주의" else "어린이 보호구역 주의") + " · 전방 $distText"
+            b.safetyBanner.visibility = View.VISIBLE
+        } catch (_: Throwable) {
+        }
+        val meters = ((nearestDist / 10.0).toInt() * 10).coerceIn(50, 500)
+        val spoken = if (isCamera) {
+            "전방 ${meters}미터 앞 과속 단속 주의 구간입니다."
+        } else {
+            "전방 ${meters}미터 어린이 보호구역입니다. 서행하세요."
+        }
+        speaker.speak(spoken, force = true, key = "safety:${p.key()}", keyCooldownMs = 60_000L)
+        safetyBannerJob?.cancel()
+        safetyBannerJob = lifecycleScope.launch {
+            delay(9000)
+            if (isActive) hideSafetyBanner()
+        }
+    }
+
+    private fun hideSafetyBanner() {
+        safetyBannerJob?.cancel()
+        if (!::b.isInitialized) return
+        try {
+            b.safetyBanner.visibility = View.GONE
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 현재 위치 주변 OSM maxspeed(제한속도) 조회. 없으면 "--" (가짜 숫자 표시 금지) */
+    private fun refreshSpeedLimit(lat: Double, lon: Double, force: Boolean = false) {
+        if (!prefs.safetyAlerts) {
+            try {
+                b.speedLimitText.text = "--"
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSpeedLimitAt < 12_000L) return
+        lastSpeedLimitAt = now
+        speedLimitJob?.cancel()
+        speedLimitJob = lifecycleScope.launch {
+            val limit = try {
+                safetyRepository.fetchSpeedLimitNear(lat, lon)
+            } catch (_: Throwable) {
+                null
+            }
+            if (!isActive) return@launch
+            currentSpeedLimit = limit
+            try {
+                b.speedLimitText.text = limit?.toString() ?: "--"
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun showNavMenu() {
+        val options = arrayOf("모의주행으로 전환", "3D/2D 보기 전환", "경로 미리보기로 돌아가기", "설정")
+        AlertDialog.Builder(this)
+            .setTitle("메뉴")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        stopNavigation(arrived = false)
+                        startSimulation()
+                    }
+                    1 -> set3DState(!is3D)
+                    2 -> stopNavigation(arrived = false)
+                    3 -> openSettingsSafely()
+                }
+            }
+            .show()
+    }
+
+    private fun openSettingsSafely() {
+        try {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        } catch (t: Throwable) {
+            AriaApplication.recordStartupError(this, t, "설정 화면 열기 실패")
+            toast("설정 화면을 열지 못했습니다: ${t.javaClass.simpleName}")
+        }
+    }
+
+    private fun confirmLeaveNav(action: () -> Unit) {
+        if (!navigationActive) {
+            action()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("안내를 종료할까요?")
+            .setMessage("새 목적지를 찾으려면 현재 경로 안내를 종료합니다.")
+            .setPositiveButton("계속") { _, _ ->
+                stopNavigation(arrived = false)
+                action()
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     private fun confirmStopNavigation() {
@@ -1812,11 +2318,9 @@ class MainActivity : AppCompatActivity() {
         rerouting = false
         lastRemainingMeters = null
         lastRemainingSeconds = null
-        b.navBottomBar.visibility = View.GONE
-        b.guidanceCard.visibility = View.GONE
-        b.quickScroll.visibility = View.VISIBLE
-        b.simControls.visibility = View.GONE
-        b.realModeBadge.visibility = View.GONE
+        speedLimitJob?.cancel()
+        safetyJob?.cancel()
+        exitNavigationUi()
         if (arrived) {
             b.routePreviewCard.visibility = View.GONE
         } else if (selectedRoute != null) {
@@ -2104,6 +2608,7 @@ class MainActivity : AppCompatActivity() {
                 val at = areaSummaryAt
                 if (at != null && GeoMath.haversine(at.lat, at.lon, lat, lon) < 300.0) {
                     currentAreaSummary = area
+                    if (navigationActive) mapLocationPillText(area)
                 }
             }
         }
@@ -2280,10 +2785,15 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val STYLE_DAY = "https://tiles.openfreemap.org/styles/liberty"
         const val STYLE_NIGHT = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+        private val DEFAULT_ORIGIN = Pt(37.5665, 126.9780) // 서울시청
+        private const val ALERT_RANGE_METERS = 450.0
         private const val ROUTE_SOURCE = "aria-route-source"
         private const val ROUTE_ALT_SOURCE = "aria-route-alt-source"
+        private const val ROUTE_GLOW_LAYER = "aria-route-glow-layer"
         private const val ROUTE_LAYER = "aria-route-layer"
+        private const val ROUTE_CORE_LAYER = "aria-route-core-layer"
         private const val ROUTE_CASING_LAYER = "aria-route-casing-layer"
         private const val ROUTE_ALT_LAYER = "aria-route-alt-layer"
+        private const val ROUTE_ALT_CASING_LAYER = "aria-route-alt-casing-layer"
     }
 }

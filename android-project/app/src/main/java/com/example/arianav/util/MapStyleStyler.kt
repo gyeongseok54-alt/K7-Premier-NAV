@@ -1,0 +1,321 @@
+package com.example.arianav.util
+
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.backgroundColor
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionOpacity
+import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.layers.SymbolLayer
+
+/**
+ * v1.2.0 한국형 내비게이션 전용 지도 스타일.
+ *
+ * OpenFreeMap Liberty(주간)와 CARTO Dark Matter(야간)의 레이어 ID를 각각 확인해(2026-12 기준 실제 JSON)
+ * 배경·녹지·수계·건물·도로 위계·라벨 색상을 내비게이션 가독성에 맞게 다시 칠합니다.
+ * 어떤 레이어가 없거나 스타일이 바뀌어도 절대 크래시하지 않도록 모든 호출을 개별 try/catch(Throwable)로
+ * 감쌉니다. TMAP/네이버의 로고·전용 이미지·스타일 파일은 전혀 사용하지 않고 색상 가독성만 참고했습니다.
+ */
+object MapStyleStyler {
+
+    private fun safe(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 스타일 로드 직후 호출: 한글 지명 우선(항상) + (설정 시) 내비게이션 색상 재스타일링 */
+    fun apply(style: Style, night: Boolean, navStyle: Boolean) {
+        applyKoreanLabels(style)
+        if (navStyle) applyNavigationMapStyle(style, night)
+    }
+
+    /**
+     * symbol 레이어의 text-field 가 지명(name)을 표시하는 레이어만 골라
+     * name:ko → name:ko-Latn → name 순으로 우선 지정합니다.
+     * 도로 번호 방패(shield) 레이어는 ref 를 쓰므로 건드리지 않습니다.
+     */
+    fun applyKoreanLabels(style: Style) {
+        val koreanExpr: Expression = try {
+            Expression.coalesce(
+                Expression.get("name:ko"),
+                Expression.get("name:ko-Latn"),
+                Expression.get("name")
+            )
+        } catch (_: Throwable) {
+            return
+        }
+        for (id in KOREAN_LABEL_LAYERS) {
+            safe {
+                val layer = style.getLayer(id) as? SymbolLayer ?: return@safe
+                layer.setProperties(textField(koreanExpr))
+            }
+        }
+    }
+
+    /** 주간/야간 내비게이션 팔레트로 레이어를 다시 칠합니다. */
+    fun applyNavigationMapStyle(style: Style, night: Boolean) {
+        // v1.2.0 다크(기본, 참고 사진/Gen5W 스타일): 어두운 슬레이트 배경 + 입체 빌딩 + 어두운 아스팔트 도로
+        // 주간(밝은 내비 테마): 이전 항목의 TMAP/네이버 감성 밝은 팔레트(고속도로 오렌지·간선 골드·보조 화이트)
+        val bg = if (night) "#0F1623" else "#EEF1F5"
+        val park = if (night) "#1F3A30" else "#DCEBD9"
+        val parkLine = if (night) "#2B4A3F" else "#C5DCC1"
+        val residential = if (night) "#141C29" else "#EDF0F5"
+        val water = if (night) "#15324D" else "#BBD9F7"
+        val waterLine = if (night) "#1E4568" else "#9FC6EE"
+        val building = if (night) "#2A3445" else "#E2E7EE"
+        val building3d = if (night) "#2E3A4C" else "#DDE3EC"
+
+        // 도로 위계 색상
+        val motorway = if (night) "#2A3344" else "#F59E0B"
+        val motorwayCase = if (night) "#4A5A72" else "#B45309"
+        val motorwayLink = if (night) "#2A3344" else "#FBBF24"
+        val trunkPrimary = if (night) "#263042" else "#FFE082"
+        val trunkCase = if (night) "#44536B" else "#9CA8B8"
+        val secondary = if (night) "#232C3A" else "#FFFFFF"
+        val secondaryCase = if (night) "#3A475C" else "#CBD5E1"
+        val minor = if (night) "#1D2532" else "#FFFFFF"
+        val minorCase = if (night) "#2E394B" else "#D5DCE6"
+
+        // 1) 배경·녹지·수계·건물 ------------------------------------------------
+        safe { (style.getLayer("background") as? BackgroundLayer)?.setProperties(backgroundColor(bg)) }
+        safe { (style.getLayer("natural_earth") as? RasterLayer)?.setProperties(rasterOpacity(if (night) 0.12f else 0.18f)) }
+
+        for (id in PARK_LAYERS) {
+            safe { (style.getLayer(id) as? FillLayer)?.setProperties(fillColor(park), fillOpacity(0.9f)) }
+        }
+        for (id in PARK_LINE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(parkLine)) }
+        }
+        for (id in RESIDENTIAL_LAYERS) {
+            safe { (style.getLayer(id) as? FillLayer)?.setProperties(fillColor(residential), fillOpacity(0.85f)) }
+        }
+        for (id in WATER_LAYERS) {
+            safe { (style.getLayer(id) as? FillLayer)?.setProperties(fillColor(water)) }
+        }
+        for (id in WATER_LINE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(waterLine)) }
+        }
+        for (id in BUILDING_FILL_LAYERS) {
+            safe { (style.getLayer(id) as? FillLayer)?.setProperties(fillColor(building)) }
+        }
+        for (id in BUILDING_3D_LAYERS) {
+            safe {
+                (style.getLayer(id) as? FillExtrusionLayer)?.setProperties(
+                    fillExtrusionColor(building3d),
+                    fillExtrusionOpacity(if (night) 0.95f else 0.86f)
+                )
+            }
+        }
+
+        // 2) 도로 위계 ------------------------------------------------------------
+        // 고속도로: 선명한 오렌지/앰버 + 진한 외곽선
+        for (id in MOTORWAY_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorway), lineWidth(width(2.2f, 4.5f, 7.5f, 12f))) }
+        }
+        for (id in MOTORWAY_CASE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(4f, 7.5f, 11.5f, 17f))) }
+        }
+        for (id in MOTORWAY_LINK_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayLink), lineWidth(width(1.6f, 3.2f, 5.5f, 9f))) }
+        }
+        for (id in MOTORWAY_LINK_CASE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(3f, 5.4f, 8.4f, 12.5f))) }
+        }
+
+        // 국도·간선도로: 밝은 골드/옐로우 + 회색 외곽선
+        for (id in TRUNK_PRIMARY_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkPrimary), lineWidth(width(1.7f, 3.4f, 5.8f, 9.5f))) }
+        }
+        for (id in TRUNK_PRIMARY_CASE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkCase), lineWidth(width(3f, 5.8f, 9f, 13.5f))) }
+        }
+
+        // 보조간선: 선명한 화이트 + 연회색 외곽선
+        for (id in SECONDARY_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondary), lineWidth(width(1.2f, 2.4f, 4.4f, 7f))) }
+        }
+        for (id in SECONDARY_CASE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondaryCase), lineWidth(width(2.4f, 4.2f, 6.8f, 10f))) }
+        }
+
+        // 이면도로: 깔끔한 연회색/흰색, 낮은 줌에서는 얇게
+        for (id in MINOR_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minor), lineWidth(width(0.8f, 1.4f, 2.4f, 3.8f))) }
+        }
+        for (id in MINOR_CASE_LAYERS) {
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minorCase), lineWidth(width(1.6f, 2.4f, 3.8f, 5.4f))) }
+        }
+
+        // 3) 라벨 정리: 자잘한 POI는 높은 줌(17+)에서만, 주요 지명/도로명은 또렷하게 ----
+        for (id in POI_LAYERS) {
+            safe { (style.getLayer(id) as? SymbolLayer)?.setMinZoom(17f) }
+        }
+        for (id in POI_HIDE_LOW_LAYERS) {
+            safe { (style.getLayer(id) as? SymbolLayer)?.setMinZoom(16f) }
+        }
+
+        val placeText = if (night) "#F1F5F9" else "#1E293B"
+        val placeHalo = if (night) "#0F1622" else "#FFFFFF"
+        val roadText = if (night) "#E2E8F0" else "#334155"
+        val waterText = if (night) "#7FB3E0" else "#2F6EA8"
+        val waterHalo = if (night) "#0B1A2B" else "#EAF3FF"
+
+        for (id in PLACE_LABEL_LAYERS) {
+            safe {
+                (style.getLayer(id) as? SymbolLayer)?.setProperties(
+                    textColor(placeText),
+                    textHaloColor(placeHalo),
+                    textHaloWidth(1.4f)
+                )
+            }
+        }
+        for (id in ROAD_LABEL_LAYERS) {
+            safe {
+                (style.getLayer(id) as? SymbolLayer)?.setProperties(
+                    textColor(roadText),
+                    textHaloColor(placeHalo),
+                    textHaloWidth(1.5f)
+                )
+            }
+        }
+        for (id in WATER_LABEL_LAYERS) {
+            safe {
+                (style.getLayer(id) as? SymbolLayer)?.setProperties(
+                    textColor(waterText),
+                    textHaloColor(waterHalo),
+                    textHaloWidth(1.2f)
+                )
+            }
+        }
+
+        // 지하철역 등 대중교통 POI는 주행 중 도로를 가리지 않도록 낮은 줌에서 숨김
+        safe { (style.getLayer("poi_transit") as? SymbolLayer)?.setMinZoom(16f) }
+    }
+
+    /** 줌 8/12/15/18 기준 두께 보간식 (저줌 얇게 → 고줌 굵게) */
+    private fun width(at8: Number, at12: Number, at15: Number, at18: Number): Expression =
+        Expression.interpolate(
+            Expression.exponential(1.35),
+            Expression.zoom(),
+            Expression.stop(8, at8),
+            Expression.stop(12, at12),
+            Expression.stop(15, at15),
+            Expression.stop(18, at18)
+        )
+
+    // ---- OpenFreeMap Liberty + CARTO Dark Matter 실제 레이어 ID (2026-12 확인) ----
+
+    private val KOREAN_LABEL_LAYERS = listOf(
+        // Liberty
+        "waterway_line_label", "water_name_point_label", "water_name_line_label",
+        "poi_r20", "poi_r7", "poi_r1", "poi_transit",
+        "highway-name-path", "highway-name-minor", "highway-name-major", "airport",
+        "label_other", "label_village", "label_town", "label_city", "label_city_capital",
+        "label_state", "label_country_3", "label_country_2", "label_country_1",
+        // Dark Matter
+        "waterway_label", "watername_ocean", "watername_sea", "watername_lake",
+        "watername_lake_pois", "watername_lake_line",
+        "place_hamlet", "place_suburbs", "place_villages", "place_town",
+        "place_city_r6", "place_city_r5", "place_city_dot_r7", "place_city_dot_r4",
+        "place_city_dot_r2", "place_city_dot_z7", "place_capital_dot_z7",
+        "place_state", "place_country_2", "place_country_1", "place_continent",
+        "poi_stadium", "poi_park",
+        "roadname_minor", "roadname_sec", "roadname_pri", "roadname_major"
+    )
+
+    private val PARK_LAYERS = listOf(
+        "park", "landcover_wood", "landcover_grass", "landuse_pitch",
+        "park_national_park", "park_nature_reserve"
+    )
+    private val PARK_LINE_LAYERS = listOf("park_outline")
+    private val RESIDENTIAL_LAYERS = listOf("landuse_residential", "landuse_school", "landuse_hospital", "landuse_cemetery")
+    private val WATER_LAYERS = listOf("water")
+    private val WATER_LINE_LAYERS = listOf("waterway_river", "waterway_other", "waterway_tunnel", "waterway")
+    private val BUILDING_FILL_LAYERS = listOf("building", "building-top")
+    private val BUILDING_3D_LAYERS = listOf("building-3d")
+
+    private val MOTORWAY_LAYERS = listOf(
+        "road_motorway", "bridge_motorway", "tunnel_motorway",
+        "road_mot_fill_noramp", "bridge_mot_fill", "tunnel_mot_fill"
+    )
+    private val MOTORWAY_CASE_LAYERS = listOf(
+        "road_motorway_casing", "bridge_motorway_casing", "tunnel_motorway_casing",
+        "road_mot_case_noramp", "bridge_mot_case", "tunnel_mot_case"
+    )
+    private val MOTORWAY_LINK_LAYERS = listOf(
+        "road_motorway_link", "bridge_motorway_link", "tunnel_motorway_link",
+        "road_mot_fill_ramp"
+    )
+    private val MOTORWAY_LINK_CASE_LAYERS = listOf(
+        "road_motorway_link_casing", "bridge_motorway_link_casing", "tunnel_motorway_link_casing",
+        "road_mot_case_ramp"
+    )
+    private val TRUNK_PRIMARY_LAYERS = listOf(
+        "road_trunk_primary", "bridge_trunk_primary", "tunnel_trunk_primary",
+        "road_trunk_fill_noramp", "road_trunk_fill_ramp", "road_pri_fill_noramp", "road_pri_fill_ramp",
+        "bridge_trunk_fill", "bridge_pri_fill", "tunnel_trunk_fill", "tunnel_pri_fill"
+    )
+    private val TRUNK_PRIMARY_CASE_LAYERS = listOf(
+        "road_trunk_primary_casing", "bridge_trunk_primary_casing", "tunnel_trunk_primary_casing",
+        "road_trunk_case_noramp", "road_trunk_case_ramp", "road_pri_case_noramp", "road_pri_case_ramp",
+        "bridge_trunk_case", "bridge_pri_case", "tunnel_trunk_case", "tunnel_pri_case"
+    )
+    private val SECONDARY_LAYERS = listOf(
+        "road_secondary_tertiary", "bridge_secondary_tertiary", "tunnel_secondary_tertiary",
+        "road_link", "bridge_link", "tunnel_link",
+        "road_sec_fill_noramp", "road_sec_fill_ramp", "bridge_sec_fill", "tunnel_sec_fill"
+    )
+    private val SECONDARY_CASE_LAYERS = listOf(
+        "road_secondary_tertiary_casing", "bridge_secondary_tertiary_casing", "tunnel_secondary_tertiary_casing",
+        "road_link_casing", "bridge_link_casing", "tunnel_link_casing",
+        "road_sec_case_noramp", "road_sec_case_ramp", "bridge_sec_case", "tunnel_sec_case"
+    )
+    private val MINOR_LAYERS = listOf(
+        "road_minor", "road_service_track", "bridge_street", "tunnel_minor", "tunnel_service_track",
+        "road_minor_fill", "road_service_fill", "bridge_minor_fill", "bridge_service_fill",
+        "tunnel_minor_fill", "tunnel_service_fill"
+    )
+    private val MINOR_CASE_LAYERS = listOf(
+        "road_minor_casing", "road_service_track_casing", "bridge_street_casing",
+        "tunnel_street_casing", "tunnel_service_track_casing",
+        "road_minor_case", "road_service_case", "bridge_minor_case", "bridge_service_case",
+        "tunnel_minor_case", "tunnel_service_case"
+    )
+
+    private val POI_LAYERS = listOf("poi_r1", "poi_r7", "poi_r20", "poi_stadium", "poi_park")
+    private val POI_HIDE_LOW_LAYERS = listOf("poi_transit", "watername_lake_pois")
+
+    private val PLACE_LABEL_LAYERS = listOf(
+        "label_other", "label_village", "label_town", "label_city", "label_city_capital", "label_state",
+        "place_hamlet", "place_suburbs", "place_villages", "place_town", "place_city_r6", "place_city_r5",
+        "place_city_dot_r7", "place_city_dot_r4", "place_city_dot_r2", "place_city_dot_z7",
+        "place_capital_dot_z7", "place_state", "place_country_2", "place_country_1", "place_continent"
+    )
+    private val ROAD_LABEL_LAYERS = listOf(
+        "highway-name-path", "highway-name-minor", "highway-name-major",
+        "roadname_minor", "roadname_sec", "roadname_pri", "roadname_major"
+    )
+    private val WATER_LABEL_LAYERS = listOf(
+        "waterway_line_label", "water_name_point_label", "water_name_line_label",
+        "waterway_label", "watername_ocean", "watername_sea", "watername_lake",
+        "watername_lake_pois", "watername_lake_line"
+    )
+}

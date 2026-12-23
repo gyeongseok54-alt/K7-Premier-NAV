@@ -6,4 +6,17 @@
     <color name="text_muted">#8DA0B5</color>
     <color name="divider">#2A3D52</color>
     <color name="teal_50">#153A3A</color>
+
+    <!-- v1.2.0 야간 HUD -->
+    <color name="control_icon">#E2E8F0</color>
+    <color name="hud_surface">#132234</color>
+    <color name="hud_surface_alt">#1B2E43</color>
+    <color name="hud_stroke">#2E435C</color>
+    <color name="control_bg">#132234</color>
+    <color name="alt_selected_bg">#17325A</color>
+    <color name="alt_selected_stroke">#5B9BFF</color>
+    <color name="safety_bg">#4A2A0A</color>
+    <color name="safety_stroke">#F59E0B</color>
+    <color name="safety_text">#FFE0B2</color>
+    <color name="guidance_subtext">#D7F0E2</color>
 </resources>

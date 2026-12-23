@@ -98,7 +98,7 @@
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switchVoiceEnabled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
@@ -176,7 +176,7 @@
                             android:textSize="12sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switchWake"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
@@ -248,7 +248,7 @@
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switchLlmEnabled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
@@ -432,7 +432,7 @@
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switchLlmFallback"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
@@ -494,7 +494,7 @@
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switch3D"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
@@ -516,7 +516,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="야간 지도 스타일"
+                            android:text="주간 밝은 지도 테마"
                             android:textColor="@color/text_primary"
                             android:textSize="14sp" />
 
@@ -524,13 +524,83 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="어두운 CARTO Dark Matter 스타일을 사용합니다"
+                            android:text="켜면 밝은 주간 지도, 끄면 기본 다크 3D 내비 지도(사진 스타일)로 표시합니다"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/switchNight"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="내비게이션 전용 지도 스타일"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="고속도로·간선도로 위계를 강조한 내비용 색상으로 표시합니다 (끄면 기본 지도 스타일)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/switchNavStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="과속 단속·어린이 보호구역 알림"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="주행 중 전방 약 450m 안에 들어오면 경고 배지와 음성으로 안내합니다.&#10;※ 공개 지도(OpenStreetMap) 기준 참고용이며 실제 단속 카메라·어린이 보호구역과 다를 수 있습니다. 실시간 단속 정보가 아닙니다."
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/switchSafetyAlerts"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>

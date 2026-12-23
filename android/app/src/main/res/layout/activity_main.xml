@@ -4,7 +4,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/navy_900">
+    android:background="#0F1623">
 
     <!-- MapView is added programmatically after MapLibre.getInstance() succeeds. -->
     <FrameLayout
@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Top search and quick actions -->
+    <!-- 주행 중이 아닐 때: 상단 검색바 + 빠른 칩 -->
     <LinearLayout
         android:id="@+id/topContainer"
         android:layout_width="match_parent"
@@ -32,16 +32,16 @@
             <LinearLayout
                 android:id="@+id/searchBarCard"
                 android:layout_width="0dp"
-                android:layout_height="54dp"
+                android:layout_height="56dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_search_bar"
                 android:clickable="true"
+                android:elevation="6dp"
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:elevation="4dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="12dp">
+                android:paddingStart="18dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -70,8 +70,8 @@
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_compact_card"
                 android:clickable="true"
+                android:elevation="4dp"
                 android:focusable="true"
-                android:elevation="3dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
@@ -82,16 +82,16 @@
                     android:layout_height="20dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_mic"
-                    app:tint="@color/teal_600" />
+                    app:tint="@color/start_blue" />
 
                 <TextView
                     android:id="@+id/voiceStatusText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:maxWidth="150dp"
-                    android:maxLines="1"
                     android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="150dp"
                     android:text="아리아"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
@@ -103,8 +103,9 @@
             android:id="@+id/quickScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
+            android:layout_marginTop="8dp"
             android:clipToPadding="false"
+            android:paddingEnd="70dp"
             android:scrollbars="none">
 
             <com.google.android.material.chip.ChipGroup
@@ -189,7 +190,7 @@
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
-        <!-- Aria AI conversation card: shows "[AI 답변 중...]" while waiting, then the short reply -->
+        <!-- Aria AI conversation card -->
         <LinearLayout
             android:id="@+id/assistantCard"
             android:layout_width="match_parent"
@@ -215,7 +216,7 @@
                     android:layout_height="16dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_mic"
-                    app:tint="@color/teal_600" />
+                    app:tint="@color/start_blue" />
 
                 <TextView
                     android:id="@+id/assistantTitleText"
@@ -223,10 +224,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:maxLines="1"
                     android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="아리아 · AI"
-                    android:textColor="@color/teal_600"
+                    android:textColor="@color/start_blue"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -263,6 +264,76 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- 주행 중 상단 슬림 다크 상태 바 (Gen5W/사진 스타일) -->
+    <LinearLayout
+        android:id="@+id/slimTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_top_bar"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/btnHomeTop"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="집으로 안내"
+            android:padding="5dp"
+            android:src="@drawable/ic_home"
+            app:tint="@color/white" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="18dp"
+            android:layout_marginStart="6dp"
+            android:background="#66FFFFFF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:letterSpacing="0.08"
+            android:text="ARIA NAV"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/topClockText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="오후 8:45"
+            android:textColor="@color/white"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_my_location"
+            app:tint="@color/white" />
+
+        <TextView
+            android:id="@+id/topStatusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="GPS"
+            android:textColor="@color/white"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Loading / error banners -->
     <LinearLayout
         android:id="@+id/mapLoadingBanner"
@@ -282,7 +353,7 @@
         <ProgressBar
             android:layout_width="20dp"
             android:layout_height="20dp"
-            android:indeterminateTint="@color/teal_600" />
+            android:indeterminateTint="@color/start_blue" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -313,7 +384,7 @@
             android:layout_height="22dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_retry"
-            app:tint="@color/red_500" />
+            app:tint="@color/coral_500" />
 
         <TextView
             android:id="@+id/mapErrorText"
@@ -336,41 +407,162 @@
             android:text="재시도" />
     </LinearLayout>
 
-    <!-- Turn-by-turn guidance HUD -->
+    <!-- 주행 HUD: 좌측 3단 다크 반투명 카드 스택 (회전 안내 / 도착 예정 / 속도계+제한속도) -->
     <LinearLayout
-        android:id="@+id/guidanceCard"
+        android:id="@+id/leftHudStack"
         android:layout_width="380dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="116dp"
-        android:background="@drawable/bg_guidance_card"
-        android:elevation="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="14dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="50dp"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <FrameLayout
-            android:layout_width="54dp"
-            android:layout_height="54dp"
-            android:background="@drawable/bg_icon_circle_dark">
-
-            <ImageView
-                android:id="@+id/guidanceIcon"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_straight"
-                app:tint="@color/white" />
-        </FrameLayout>
-
+        <!-- 카드 1: 회전 안내 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/guidanceCard"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:background="@drawable/bg_hud_card"
+            android:elevation="10dp"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="@drawable/bg_round_dark">
+
+                    <ImageView
+                        android:id="@+id/guidanceIcon"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_straight"
+                        app:tint="@color/white" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/guidanceDistance"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="—"
+                            android:textColor="@color/white"
+                            android:textSize="32sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/guidanceMode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_on_green"
+                            android:paddingLeft="8dp"
+                            android:paddingTop="3dp"
+                            android:paddingRight="8dp"
+                            android:paddingBottom="3dp"
+                            android:text="모의주행"
+                            android:textColor="@color/white"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/guidanceInstruction"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="-2dp"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="경로를 확인하세요"
+                        android:textColor="@color/white"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/guidanceRoad"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text=""
+                        android:textColor="#B8C7D8"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="9dp"
+                android:background="#33FFFFFF" />
+
+            <!-- 다음 회전 미리보기: ↳ 300 m 좌회전 -->
+            <LinearLayout
+                android:id="@+id/guidanceNextBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/guidanceNextIcon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_turn_left"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:id="@+id/guidanceNextText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="@color/white"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 카드 2: 도착 예정 · 남은 시간/거리 (+ 모의주행 컨트롤) -->
+        <LinearLayout
+            android:id="@+id/tripCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_hud_card"
+            android:elevation="10dp"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -379,64 +571,308 @@
                 android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/guidanceDistance"
+                    android:id="@+id/navDestinationText"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="—"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="목적지"
+                    android:textColor="#B8C7D8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/realModeBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_pill_on_green"
+                    android:paddingLeft="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingRight="8dp"
+                    android:paddingBottom="2dp"
+                    android:text="실제 GPS"
                     android:textColor="@color/white"
-                    android:textSize="20sp"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_arrive"
+                    app:tint="@color/white" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="도착 예정"
+                        android:textColor="#B8C7D8"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/navEtaText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="—"
+                        android:textColor="@color/white"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginEnd="14dp"
+                    android:background="#33FFFFFF" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/navTimeText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="—"
+                        android:textColor="@color/white"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/navRemainingText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="—"
+                        android:textColor="#D7DEEA"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/navProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginTop="8dp"
+                android:max="1000"
+                android:progress="0"
+                android:progressBackgroundTint="#33FFFFFF"
+                android:progressTint="#1A73FF" />
+
+            <LinearLayout
+                android:id="@+id/simControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/btnPauseResume"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_round_dark"
+                    android:contentDescription="일시정지 또는 재개"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_pause"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:id="@+id/btnSpeed1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_step_chip_selected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="40dp"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:text="1x"
+                    android:textColor="@color/white"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/guidanceMode"
+                    android:id="@+id/btnSpeed2"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_pill_teal"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_step_chip_dark"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="40dp"
                     android:paddingLeft="8dp"
-                    android:paddingTop="3dp"
                     android:paddingRight="8dp"
-                    android:paddingBottom="3dp"
-                    android:text="모의주행"
-                    android:textColor="@color/teal_600"
-                    android:textSize="11sp"
+                    android:text="2x"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSpeed5"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_step_chip_dark"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="40dp"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:text="5x"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSpeed10"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_step_chip_dark"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="40dp"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:text="10x"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- 카드 3: 속도계 + 한국형 제한속도 표지 -->
+        <LinearLayout
+            android:id="@+id/speedCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_hud_card"
+            android:elevation="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="50dp"
+                android:layout_height="50dp">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_speed_limit" />
+
+                <TextView
+                    android:id="@+id/speedLimitText"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="--"
+                    android:textColor="#111111"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
 
             <TextView
-                android:id="@+id/guidanceInstruction"
-                android:layout_width="match_parent"
+                android:id="@+id/speedText"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:text="경로를 확인하세요"
+                android:layout_marginStart="12dp"
+                android:text="0"
                 android:textColor="@color/white"
-                android:textSize="16sp"
+                android:textSize="38sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/guidanceRoad"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text=""
+                android:layout_marginStart="5dp"
+                android:layout_marginTop="10dp"
+                android:text="km/h"
                 android:textColor="#B8C7D8"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Route preview card before navigation starts -->
+    <!-- 과속 단속 / 어린이 보호구역 경고 배지 -->
+    <LinearLayout
+        android:id="@+id/safetyBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="50dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_safety_banner"
+        android:elevation="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/safetyAlertIcon"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_safety_camera" />
+
+        <TextView
+            android:id="@+id/safetyAlertText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:maxWidth="420dp"
+            android:maxLines="2"
+            android:textColor="@color/safety_text"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 경로 선택·비교 카드 (안내 시작 전) -->
     <LinearLayout
         android:id="@+id/routePreviewCard"
-        android:layout_width="440dp"
+        android:layout_width="460dp"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_margin="14dp"
         android:background="@drawable/bg_route_card"
-        android:elevation="10dp"
+        android:elevation="12dp"
         android:orientation="vertical"
         android:padding="16dp"
         android:visibility="gone">
@@ -456,7 +892,7 @@
                 android:maxLines="1"
                 android:text="목적지"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <ImageView
@@ -467,17 +903,28 @@
                 android:contentDescription="경로 닫기"
                 android:padding="8dp"
                 android:src="@drawable/ic_close"
-                app:tint="@color/text_secondary" />
+                app:tint="@color/control_icon" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/previewOrigin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="출발: —"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/previewSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:text="예상 시간 — · — km"
             android:textColor="@color/text_primary"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -512,252 +959,364 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStartSimulation"
-                style="@style/PrimaryButton"
+                android:id="@+id/btnStartReal"
+                style="@style/StartButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="52dp"
                 android:layout_weight="1"
-                android:text="모의주행 시작" />
+                android:text="안내 시작" />
 
             <Space
                 android:layout_width="8dp"
                 android:layout_height="1dp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStartReal"
-                style="@style/DarkButton"
+                android:id="@+id/btnStartSimulation"
+                style="@style/SimButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="52dp"
                 android:layout_weight="1"
-                android:text="실제주행 시작" />
+                android:text="모의주행" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Right map controls -->
+    <!-- 지도 하단 중앙 현재 위치/지역 알약 -->
+    <TextView
+        android:id="@+id/mapLocationPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="72dp"
+        android:background="@drawable/bg_pill_dark"
+        android:elevation="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="440dp"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:text="현재 위치"
+        android:textColor="@color/white"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- 우측 다크 반투명 세로 지도 컨트롤 -->
     <LinearLayout
         android:id="@+id/rightControls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="12dp"
+        android:layout_marginEnd="10dp"
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/btn3D"
-            style="@style/RoundTextButton"
-            android:layout_marginBottom="7dp"
-            android:text="3D" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_circle_dark"
+            android:clickable="true"
+            android:elevation="4dp"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="3D"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-        <ImageView
+        <FrameLayout
             android:id="@+id/btnNorth"
-            style="@style/RoundIconButton"
-            android:layout_marginBottom="7dp"
-            android:src="@drawable/ic_compass"
-            android:contentDescription="북쪽 고정" />
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_circle_dark"
+            android:clickable="true"
+            android:contentDescription="북쪽 고정"
+            android:elevation="4dp"
+            android:focusable="true">
 
-        <ImageView
-            android:id="@+id/btnZoomIn"
-            style="@style/RoundIconButton"
-            android:layout_marginBottom="7dp"
-            android:src="@drawable/ic_add"
-            android:contentDescription="확대" />
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="center_horizontal|top"
+                android:layout_marginTop="6dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_compass_nav" />
 
-        <ImageView
-            android:id="@+id/btnZoomOut"
-            style="@style/RoundIconButton"
-            android:layout_marginBottom="7dp"
-            android:src="@drawable/ic_remove"
-            android:contentDescription="축소" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="5dp"
+                android:text="N"
+                android:textColor="@color/white"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/zoomGroup"
+            android:layout_width="54dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_round_dark"
+            android:elevation="4dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="2dp">
+
+            <ImageView
+                android:id="@+id/btnZoomIn"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="확대"
+                android:padding="13dp"
+                android:src="@drawable/ic_add"
+                app:tint="@color/white" />
+
+            <View
+                android:layout_width="28dp"
+                android:layout_height="1dp"
+                android:background="#3B4A63" />
+
+            <ImageView
+                android:id="@+id/btnZoomOut"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="축소"
+                android:padding="13dp"
+                android:src="@drawable/ic_remove"
+                app:tint="@color/white" />
+        </LinearLayout>
 
         <ImageView
             android:id="@+id/btnLocate"
-            style="@style/RoundIconButton"
-            android:layout_marginBottom="7dp"
-            android:src="@drawable/ic_my_location"
-            android:contentDescription="내 위치" />
-
-        <ImageView
-            android:id="@+id/btnSettings"
-            style="@style/RoundIconButton"
-            android:layout_marginBottom="7dp"
-            android:src="@drawable/ic_settings"
-            android:contentDescription="설정" />
-
-        <ImageView
-            android:id="@+id/btnAria"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:background="@drawable/bg_icon_circle"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_circle_dark"
             android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="아리아 음성 호출"
+            android:contentDescription="내 위치"
             android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_mic"
-            app:tint="@color/teal_600" />
+            android:focusable="true"
+            android:padding="14dp"
+            android:src="@drawable/ic_my_location"
+            app:tint="@color/white" />
+
+        <LinearLayout
+            android:id="@+id/ariaVoiceWrap"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/btnAria"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="@drawable/bg_aria_button"
+                android:clickable="true"
+                android:contentDescription="아리아 음성 호출"
+                android:elevation="6dp"
+                android:focusable="true"
+                android:padding="14dp"
+                android:src="@drawable/ic_mic"
+                app:tint="@color/white" />
+
+            <TextView
+                android:id="@+id/ariaLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                android:text="아리아"
+                android:textColor="@color/white"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom navigation HUD -->
+    <!-- 하단 풀와이드 다크 도크 바: 메뉴 | 검색 | 즐겨찾기 | 최근목적지 | 설정 | 종료 -->
     <LinearLayout
         android:id="@+id/navBottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_bottom_bar"
-        android:elevation="10dp"
+        android:background="@drawable/bg_dock"
+        android:elevation="14dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp"
+        android:paddingStart="4dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp"
         android:visibility="gone">
 
         <LinearLayout
-            android:layout_width="64dp"
-            android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            android:id="@+id/dockMenu"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_grid_menu"
+                app:tint="@color/white" />
 
             <TextView
-                android:id="@+id/speedText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="0"
-                android:textColor="@color/text_primary"
-                android:textSize="28sp"
+                android:layout_marginStart="6dp"
+                android:text="메뉴"
+                android:textColor="@color/white"
+                android:textSize="13sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/dockSearch"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search"
+                app:tint="@color/white" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="km/h"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:layout_marginStart="6dp"
+                android:text="검색"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/dockFavorites"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_star"
+                app:tint="@color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="즐겨찾기"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/dockRecent"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_history"
+                app:tint="@color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="최근목적지"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btnSettings"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_settings"
+                app:tint="@color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="설정"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <View
             android:layout_width="1dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="10dp"
-            android:layout_marginEnd="14dp"
-            android:background="@color/divider" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/navDestinationText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="목적지"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/realModeBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_pill_teal"
-                    android:paddingLeft="8dp"
-                    android:paddingTop="3dp"
-                    android:paddingRight="8dp"
-                    android:paddingBottom="3dp"
-                    android:text="실제 GPS"
-                    android:textColor="@color/teal_600"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/navRemainingText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="남은 거리 —"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/navTimeText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="남은 시간 —"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/navEtaText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="도착 —"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/simControls"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:id="@+id/btnPauseResume"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@drawable/bg_round_button"
-                android:contentDescription="일시정지 또는 재개"
-                android:padding="11dp"
-                android:src="@drawable/ic_pause"
-                app:tint="@color/text_primary" />
-
-            <TextView
-                android:id="@+id/btnSpeed"
-                style="@style/RoundTextButton"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="7dp"
-                android:text="1x"
-                android:textSize="13sp" />
-        </LinearLayout>
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="6dp"
+            android:background="#40FFFFFF" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEndNav"
             style="@style/DangerButton"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginStart="10dp"
-            android:minHeight="44dp"
-            android:text="종료" />
+            android:layout_height="48dp"
+            android:minHeight="48dp"
+            android:minWidth="86dp"
+            android:text="종료"
+            app:icon="@drawable/ic_close"
+            app:iconGravity="textStart"
+            app:iconSize="16dp"
+            app:iconTint="@color/white" />
     </LinearLayout>
 
     <!-- Search panel -->
@@ -805,7 +1364,7 @@
                 android:contentDescription="검색 닫기"
                 android:padding="9dp"
                 android:src="@drawable/ic_close"
-                app:tint="@color/text_secondary" />
+                app:tint="@color/control_icon" />
         </LinearLayout>
 
         <LinearLayout
@@ -849,7 +1408,7 @@
                 android:contentDescription="검색어 지우기"
                 android:padding="9dp"
                 android:src="@drawable/ic_close"
-                app:tint="@color/text_secondary"
+                app:tint="@color/control_icon"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -860,7 +1419,7 @@
             android:layout_height="3dp"
             android:layout_marginTop="8dp"
             android:indeterminate="true"
-            android:indeterminateTint="@color/teal_600"
+            android:indeterminateTint="@color/start_blue"
             android:visibility="gone" />
 
         <TextView

@@ -31,7 +31,13 @@ class SearchRepository {
         Place("대전역", "대전광역시 동구 중앙로 215", 36.3326, 127.4340, "hub", "local"),
         Place("동대구역", "대구광역시 동구 동대구로 550", 35.8797, 128.6281, "hub", "local"),
         Place("광주송정역", "광주광역시 광산구 광주송정역로 10", 35.1376, 126.7913, "hub", "local"),
-        Place("제주국제공항", "제주특별자치도 제주시 공항로 2", 33.5070, 126.4933, "hub", "local")
+        Place("제주국제공항", "제주특별자치도 제주시 공항로 2", 33.5070, 126.4933, "hub", "local"),
+        Place("서울시청", "서울특별시 중구 세종대로 110", 37.5665, 126.9780, "hub", "local"),
+        Place("기흥동탄IC", "경부고속도로 기흥동탄나들목, 화성시", 37.21706, 127.09759, "hub", "local"),
+        Place("기흥IC", "경부고속도로 기흥나들목, 용인시 기흥구", 37.22171, 127.10385, "hub", "local"),
+        Place("동탄역", "경기도 화성시 동탄역로 151", 37.20036, 127.09558, "hub", "local"),
+        Place("화성시청", "경기도 화성시 시청로 159", 37.19909, 126.83097, "hub", "local"),
+        Place("화성시 기산동", "경기도 화성시 기산동", 37.22078, 127.04751, "hub", "local")
     )
 
     /** Local favorites, recent destinations and major hubs with initial-consonant matching. */
@@ -56,25 +62,24 @@ class SearchRepository {
             try {
                 photon = searchPhoton(q, biasLat, biasLon)
             } catch (e: Exception) {
-                errors.add("Photon: ${e.message}")
+                errors.add("Photon ${e.message ?: e.javaClass.simpleName}")
             }
+            // Photon이 0건이거나 적으면(또는 오류면) Nominatim 한국 주소 검색으로 자동 폴백
             var address: List<Place> = emptyList()
             if (photon.size < 4) {
                 try {
                     address = searchNominatim(q)
                 } catch (e: Exception) {
-                    errors.add("Nominatim: ${e.message}")
+                    errors.add("Nominatim ${e.message ?: e.javaClass.simpleName}")
                 }
             }
             val merged = dedupe(photon + address)
             if (merged.isNotEmpty()) {
                 Result.success(merged.take(15))
             } else {
-                Result.failure(
-                    IllegalStateException(
-                        if (errors.isEmpty()) "검색 결과가 없습니다." else "검색 서비스에 연결하지 못했습니다. (${errors.first()})"
-                    )
-                )
+                val detail = if (errors.isEmpty()) "검색 결과가 없습니다." else
+                    "온라인 검색 실패(${errors.joinToString(" · ")}). 내장 주요 거점·즐겨찾기·최근 검색으로 대신 찾아보세요."
+                Result.failure(IllegalStateException(detail))
             }
         }
 
@@ -140,7 +145,7 @@ class SearchRepository {
         val arr = JSONArray(
             httpGet(
                 url,
-                userAgent = "AriaNav/1.0 (Android navigation app)"
+                userAgent = USER_AGENT
             )
         )
         val out = mutableListOf<Place>()
@@ -273,11 +278,11 @@ class SearchRepository {
         return out
     }
 
-    private fun httpGet(urlString: String, userAgent: String = "AriaNav/1.0 (Android navigation app)"): String {
+    private fun httpGet(urlString: String, userAgent: String = USER_AGENT): String {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
-            readTimeout = 18_000
+            readTimeout = 10_000
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept", "application/json")
         }
@@ -288,9 +293,9 @@ class SearchRepository {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 12_000
-            readTimeout = 25_000
-            setRequestProperty("User-Agent", "AriaNav/1.0 (Android navigation app)")
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
         }
@@ -308,5 +313,9 @@ class SearchRepository {
         } finally {
             conn.disconnect()
         }
+    }
+
+    companion object {
+        const val USER_AGENT = "AriaNav/1.2 (Android)"
     }
 }

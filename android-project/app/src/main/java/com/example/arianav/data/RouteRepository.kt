@@ -9,7 +9,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 
 data class RouteStep(
@@ -30,7 +29,8 @@ data class RouteOption(
     val distanceMeters: Double,
     val durationSeconds: Double,
     val steps: List<RouteStep>,
-    val summary: String
+    val summary: String,
+    val via: String = ""
 ) {
     fun pointAt(distance: Double): Pt? = GeoMath.pointAtDistance(points, cumulative, distance)
 
@@ -46,37 +46,50 @@ data class RouteOption(
 
 class RouteRepository {
 
+    /**
+     * OSRM 실제 도로 경로. 1차 router.project-osrm.org → 실패 시 FOSSGIS 공개 OSRM
+     * (routing.openstreetmap.de/routed-car)으로 자동 폴백합니다.
+     * alternatives=true&overview=full&geometries=geojson&steps=true 로 최대 3개 경로와 단계 안내를 받습니다.
+     */
     suspend fun fetchRoutes(origin: Pt, destination: Pt): Result<List<RouteOption>> =
         withContext(Dispatchers.IO) {
-            try {
-                val url = "https://router.project-osrm.org/route/v1/driving/" +
-                    "${fmt(origin.lon)},${fmt(origin.lat)};" +
-                    "${fmt(destination.lon)},${fmt(destination.lat)}" +
-                    "?overview=full&geometries=geojson&steps=true&alternatives=true"
-                val body = httpGet(url)
-                val json = JSONObject(body)
-                val code = json.optString("code")
-                if (code != "Ok") {
-                    return@withContext Result.failure(IllegalStateException("경로 서비스 응답: $code"))
+            val errors = mutableListOf<String>()
+            for (base in ROUTERS) {
+                try {
+                    val url = "$base/" +
+                        "${fmt(origin.lon)},${fmt(origin.lat)};" +
+                        "${fmt(destination.lon)},${fmt(destination.lat)}" +
+                        "?overview=full&geometries=geojson&steps=true&alternatives=true"
+                    val body = httpGet(url)
+                    val json = JSONObject(body)
+                    val code = json.optString("code")
+                    if (code != "Ok") {
+                        errors.add("응답 $code")
+                        continue
+                    }
+                    val arr = json.optJSONArray("routes")
+                    if (arr == null || arr.length() == 0) {
+                        errors.add("경로 결과 없음")
+                        continue
+                    }
+                    val routes = mutableListOf<RouteOption>()
+                    for (i in 0 until arr.length()) {
+                        val r = arr.optJSONObject(i) ?: continue
+                        val parsed = parseRoute(r, i)
+                        if (parsed != null) routes.add(parsed)
+                        if (routes.size >= 3) break
+                    }
+                    if (routes.isNotEmpty()) return@withContext Result.success(routes)
+                    errors.add("도로 경로를 찾지 못했습니다")
+                } catch (e: Exception) {
+                    errors.add(e.message ?: e.javaClass.simpleName)
                 }
-                val arr = json.optJSONArray("routes") ?: return@withContext Result.failure(
-                    IllegalStateException("경로 결과가 없습니다.")
-                )
-                val routes = mutableListOf<RouteOption>()
-                for (i in 0 until arr.length()) {
-                    val r = arr.optJSONObject(i) ?: continue
-                    val parsed = parseRoute(r, i)
-                    if (parsed != null) routes.add(parsed)
-                    if (routes.size >= 3) break
-                }
-                if (routes.isEmpty()) {
-                    Result.failure(IllegalStateException("도로 경로를 찾지 못했습니다."))
-                } else {
-                    Result.success(routes)
-                }
-            } catch (e: Exception) {
-                Result.failure(IllegalStateException("경로를 불러오지 못했습니다: ${e.message ?: "네트워크 오류"}", e))
             }
+            Result.failure(
+                IllegalStateException(
+                    "경로를 불러오지 못했습니다: ${errors.firstOrNull() ?: "네트워크 오류"}"
+                )
+            )
         }
 
     private fun parseRoute(r: JSONObject, index: Int): RouteOption? {
@@ -134,10 +147,16 @@ class RouteRepository {
 
         val distance = r.optDouble("distance", cumulative.last())
         val duration = r.optDouble("duration", 0.0)
-        val summary = when (index) {
-            0 -> "추천 경로"
-            else -> "대안 경로 $index"
-        }
+        val summary = if (index == 0) "추천" else "대안 $index"
+        // 경유 도로명 요약: 단계에서 주요 도로명 상위 2개
+        val via = rawSteps
+            .mapNotNull { s ->
+                s.optString("name").ifBlank { s.optString("ref") }.trim().takeIf { it.isNotBlank() }
+            }
+            .filter { it != "출발" }
+            .distinct()
+            .take(2)
+            .joinToString(" · ")
         return RouteOption(
             index = index,
             points = points,
@@ -145,7 +164,8 @@ class RouteRepository {
             distanceMeters = distance,
             durationSeconds = duration,
             steps = steps,
-            summary = summary
+            summary = summary,
+            via = via
         )
     }
 
@@ -154,9 +174,9 @@ class RouteRepository {
     private fun httpGet(urlString: String): String {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 12_000
-            readTimeout = 20_000
-            setRequestProperty("User-Agent", "AriaNav/1.0 (Android navigation app)")
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/json")
         }
         try {
@@ -168,5 +188,13 @@ class RouteRepository {
         } finally {
             conn.disconnect()
         }
+    }
+
+    companion object {
+        const val USER_AGENT = "AriaNav/1.2 (Android)"
+        private val ROUTERS = listOf(
+            "https://router.project-osrm.org/route/v1/driving",
+            "https://routing.openstreetmap.de/routed-car/route/v1/driving"
+        )
     }
 }

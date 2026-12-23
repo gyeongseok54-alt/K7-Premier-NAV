@@ -1,14 +1,14 @@
 # ARIA NAV — API·권한·오프라인·AI 확장 참고 문서
 
-이 문서는 `com.example.arianav` 1.0.0 구현에서 실제로 호출하는 공개 API, 필요한 권한, 오프라인 지도 동작 범위, 그리고 향후 AI API를 붙이는 방법을 정리합니다. 2026-12-23 기준으로 이 환경에서 curl HTTP 200을 확인한 URL도 함께 표시했습니다.
+이 문서는 `com.example.arianav` 1.2.0 구현에서 실제로 호출하는 공개 API, 필요한 권한, 오프라인 지도 동작 범위, v1.2.0 내비게이션 전용 지도 스타일·안전 알림(과속 단속/어린이 보호구역/제한속도), 그리고 향후 AI API를 붙이는 방법을 정리합니다. 2026-12-23 기준으로 이 환경에서 curl HTTP 200을 확인한 URL도 함께 표시했습니다.
 
 ## 1. 지도 스타일 (MapLibre GL Android 11.8.0)
 
 | 용도 | URL | 확인 |
 |---|---|---|
-| 주간 기본 | `https://tiles.openfreemap.org/styles/liberty` | curl HTTP 200 |
+| 주간 밝은 테마(설정 ON) | `https://tiles.openfreemap.org/styles/liberty` | curl HTTP 200, 레이어 111개 |
 | 밝은 대안(미사용) | `https://tiles.openfreemap.org/styles/bright` | curl HTTP 200 |
-| 야간 | `https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json` | curl HTTP 200 |
+| 기본 다크 3D 내비(야간) | `https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json` | curl HTTP 200, 레이어 95개 |
 
 - 기존 `https://demotiles.maplibre.org/style.json`은 제거했습니다. 이 스타일은 저줌 세계 윤곽선용이라 서울 zoom 12~15에서 도로·건물·지명이 없는 단색 배경만 보입니다.
 - 야간 스타일은 CARTO Dark Matter이며, 저작권 표시는 MapLibre attribution UI에 포함됩니다. OpenFreeMap/CARTO/OpenStreetMap 약관을 상용 배포 전에 확인하세요.
@@ -19,10 +19,10 @@
 
 | 기능 | 엔드포인트/요청 | 구현 조건 |
 |---|---|---|
-| 전국 자동완성 | `GET https://photon.komoot.io/api/?q={query}&lang=default&limit=10&bbox=124.5,33.0,132.0,38.7&lat={lat}&lon={lon}` | 한국 bbox·위치 편향, 현재 위치 없으면 편향 생략. 클라이언트에서 한국 좌표(대략 lat 32~39.5, lon 124~133)와 `KR`만 남김 |
-| 주소 보조 | `GET https://nominatim.openstreetmap.org/search?q={query}&format=json&countrycodes=kr&accept-language=ko&addressdetails=1&limit=5` | `User-Agent: AriaNav/1.0 (Android navigation app)` 설정. Photon 결과가 4개 미만일 때 보조 호출 |
+| 전국 자동완성 | `GET https://photon.komoot.io/api/?q={query}&lang=default&limit=10&bbox=124.5,33.0,132.0,38.7&lat={lat}&lon={lon}` | 한국 bbox·위치 편향. `User-Agent: AriaNav/1.2 (Android)`, connect/read 10초. 한국 좌표(대략 lat 32~39.5, lon 124~133)와 `KR`만 남김. 0건/오류/4개 미만이면 Nominatim 폴백 |
+| 주소 보조 | `GET https://nominatim.openstreetmap.org/search?q={query}&format=json&countrycodes=kr&accept-language=ko&addressdetails=1&limit=5` | `User-Agent: AriaNav/1.2 (Android)`, 10초 타임아웃. Photon 결과가 4개 미만일 때 자동 폴백 |
 | 주변 장소 | `POST https://overpass-api.de/api/interpreter` `data=[out:json][timeout:20];(node["amenity"="fuel"](around:4000,lat,lon);way[...];);out center tags 35;` | 카테고리 `fuel/parking/restaurant/cafe/convenience`, 현재 위치(없으면 지도 중심) 반경 4km, 직선거리순. 실패 시 Photon으로 대체 |
-| 실제 도로 경로 | `GET https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson&steps=true&alternatives=true` | GeoJSON 실제 도로 폴리라인 + `legs[].steps[]` 파싱, 최대 3개 경로 |
+| 실제 도로 경로 | `GET https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson&steps=true&alternatives=true` | GeoJSON 실제 도로 폴리라인 + `legs[].steps[]` 파싱, 최대 3개 경로. `User-Agent: AriaNav/1.2 (Android)`, connect 10초/read 15초. 실패 시 `https://routing.openstreetmap.de/routed-car/route/v1/driving/...` 자동 폴백 |
 | 역지오코딩(음성 위치) | `GET https://photon.komoot.io/reverse?lat={lat}&lon={lon}&lang=default` | “현재 위치 알려줘”에서 지명 표시. 실패하면 좌표를 말함 |
 
 ### 호출 예절·제약
@@ -30,8 +30,10 @@
 - 검색 입력은 280ms 디바운스 후 호출하며, 새 입력이 들어오면 이전 코루틴을 취소합니다.
 - Photon·Nominatim·Overpass는 공개 커뮤니티 서비스입니다. Nominatim은 초당 1회 수준, Overpass는 대량 호출을 피해야 합니다. 상용 배포 시 자체 호스팅 또는 계약 API로 바꾸세요.
 - OSRM `router.project-osrm.org`는 데모 서버로 SLA가 없고 실시간 교통을 반영하지 않습니다. 다수 사용자 동시 호출·수백 km 장거리 경로에서 느려지거나 제한될 수 있습니다.
-- 초성 검색(`ㄱㄴㅇ`)은 외부 API에 보내지 않고 로컬 즐겨찾기·최근 목적지(좌표가 있는 항목)·11개 주요 거점(서울역, 강남역, 여의도역, 판교역, 수원역, 인천국제공항, 부산역, 대전역, 동대구역, 광주송정역, 제주국제공항)만 검색합니다.
+- 초성/로컬 검색(`ㄱㄴㅇ`)은 외부 API에 보내지 않고 로컬 즐겨찾기·최근 목적지(좌표가 있는 항목)·17개 내장 거점(서울역, 강남역, 여의도역, 판교역, 수원역, 인천국제공항, 부산역, 대전역, 동대구역, 광주송정역, 제주국제공항, 서울시청, 기흥동탄IC, 기흥IC, 동탄역, 화성시청, 화성시 기산동)만 검색합니다. 온라인 검색이 실패해도 이 로컬 풀을 즉시 보여주며 오류 원인을 상태 문구에 함께 표시합니다.
 - 경로 이탈 판정은 `GeoMath.projectToPolyline`의 최단거리 > 60m, 자동 재탐색은 15초 쿨다운. OSRM 재요청 실패 시 기존 경로 유지 안내.
+- **출발지 우선순위(v1.2.0)**: 최근/실제 GPS 위치 → 현재 지도 중심 → 기본 위치(서울시청 37.5665, 126.9780). `previewOrigin` 텍스트와 토스트로 어떤 출발지인지 명시합니다.
+- **경로 요약(v1.2.0)**: `summary`는 `추천`/`대안 N`, `via`는 OSRM 각 step의 도로명 상위 2개를 `·`로 이어 경로 비교 카드에 표시합니다.
 
 ## 3. Android 권한과 포그라운드 서비스
 
@@ -210,3 +212,34 @@ java.lang.IllegalStateException: Cannot change whether this adapter has stable I
 - **확인함(1.1.1)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=4`, `versionName=1.1.1`, `minSdk 26`, `targetSdk 35` 확인, `aapt2 dump xmltree`에서 `activity_main.xml`에 `MapView`가 없고 `FrameLayout(@id/mapContainer)`가 첫 자식임을 확인, `lintDebug` 통과(오류 0건, 경고만), source/리소스에 API 키 하드코딩 없음.
 - **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만).
 - **확인 못 함**: SM-P610 또는 에뮬레이터 설치·실행, v1.0.0 시작 크래시의 실제 logcat 재현, 실제 LLM API 호출(키 없음), TTS/SpeechRecognizer 실제 음성, GPS 실주행, MapLibre 타일 렌더링·오프라인 다운로드, Overpass 실호출. 실기기 체크리스트는 `README.md`를 참고하세요.
+
+## 8. v1.2.0 내비게이션 전용 지도 스타일 (`MapStyleStyler.kt`)
+
+- 스타일 로드 콜백(`MainActivity.loadStyle`)에서 `MapStyleStyler.apply(style, night, prefs.navMapStyle)`를 호출합니다.
+- **레이어 ID 대조**: OpenFreeMap Liberty(`https://tiles.openfreemap.org/styles/liberty`, 111개 레이어)와 CARTO Dark Matter(`https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json`, 95개 레이어) JSON을 2026-12-23에 직접 curl로 받아 레이어 ID를 확인했습니다.
+- **다크(기본, 사진/Gen5W 감성)**: 배경 `#0F1623`, 녹지 `#1F3A30`, 수계 `#15324D`, 건물 `#2A3445`/`#2E3A4C`(fill-extrusion 높이는 유지, opacity 0.95), 도로 아스팔트 `#1D2532`~`#2A3344` + 밝은 외곽선 `#2E394B`~`#4A5A72`.
+- **주간(밝은 내비 테마, 설정에서 전환)**: 배경 `#EEF1F5`, 녹지 `#DCEBD9`, 수계 `#BBD9F7`, 건물 `#E2E7EE`, 고속도로 `#F59E0B` + 진한 외곽선 `#B45309`, 간선 `#FFE082` + 회색 외곽선 `#9CA8B8`, 보조 `#FFFFFF` + `#CBD5E1`, 이면도로 `#FFFFFF`.
+- **한글 지명 우선(`applyKoreanLabels`)**: symbol 레이어의 `text-field`를 `coalesce(get("name:ko"), get("name:ko-Latn"), get("name"))`으로 지정합니다. Liberty의 `label_*`, `highway-name-*`, `water_name_*`, `airport`, `poi_r*`, Dark Matter의 `place_*`, `roadname_*`, `watername_*`, `poi_*` 등 확인된 라벨 레이어에만 적용하며 도로 번호 방패(`highway-shield-*`, `road_shield_us`)와 일방통행 화살표, `housenumber`는 건드리지 않습니다.
+- **POI 라벨 정리**: `poi_r1/r7/r20`, `poi_stadium`, `poi_park`는 `setMinZoom(17)`, `poi_transit`·`watername_lake_pois`는 `setMinZoom(16)`.
+- **방어**: 모든 `style.getLayer(...)`, `setProperties(...)`, `setMinZoom(...)` 호출을 개별 `try/catch(Throwable)`로 감싸 레이어가 없어도 크래시하지 않습니다.
+- **경로선 레이어(v1.2.0)**: 대안 `#8B98A9`(+흰 얇은 외곽선) / 활성 글로우 `#1A73FF`(opacity 0.35, `line-blur`) → 진한 블루 `#0048B5` 외곽 → 바디 `#007BFF` → 시안 코어 `#58C4FF`, 모두 `interpolate(exponential(1.35), zoom, 10/14/17/19 stop)` 두께 보간.
+
+## 9. v1.2.0 과속 단속 카메라 · 어린이 보호구역 · 제한속도 (OSM/Overpass)
+
+| 항목 | Overpass 쿼리 | 비고 |
+|---|---|---|
+| 안전 지점(경로 bbox) | `node["highway"="speed_camera"]`, `node/way["amenity"="school"]`, `node/way["school"="yes"]`, `way["zone:school"="yes"]`, `node["zone:traffic"="school"]`, `out center tags 150;` | 경로 bounding box를 약 0.006° 확장, 폴리라인 1.5km 이내만 유지 |
+| 제한속도(현재 위치 주변 45m) | `way(around:45,lat,lon)["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|..."]["maxspeed"]; out tags geom 8;` | 가장 가까운 도로의 `maxspeed`를 km/h로 변환(`mph`는 ×1.609). 없으면 `--` |
+
+- 엔드포인트: `https://overpass-api.de/api/interpreter` → `https://maps.mail.ru/osm/tools/overpass/api/interpreter` → `https://overpass.kumi.systems/api/interpreter` → `https://overpass.private.coffee/api/interpreter` 순차 시도. `User-Agent: AriaNav/1.2 (Android)`, connect 10초/read 20초.
+- 경고 조건: 주행 중(모의/실제) 현재 위치에서 450m 이내이면서 진행 방향과의 각도 차 85° 이내(또는 120m 이내). 세션 내 지점별 1회, TTS 키 쿨다운 60초.
+- TTS 문구: `"전방 {N}미터 앞 과속 단속 주의 구간입니다."` / `"전방 {N}미터 어린이 보호구역입니다. 서행하세요."` — `GuidanceSpeaker`의 음성 안내 ON/OFF·볼륨 설정을 따르며, `prefs.safetyAlerts`(설정 토글)가 꺼지면 마커·조회·경고·TTS를 모두 멈춥니다.
+- 제한속도 갱신은 12초 간격으로 제한합니다.
+- **정직 고지**: OSM은 사용자 기여 데이터로 실제 단속 카메라·어린이 보호구역·제한속도와 다를 수 있고 실시간 정보가 아닙니다. 앱 설정 화면과 안내 문구에 이를 명시합니다. 확인 시점(2026-12-23 21:5x)에 Overpass 공개 서버가 502/타임아웃으로 과부하 상태여서, 쿼리 문법은 정상 응답 미러(`maps.mail.ru`)로 확인했고 실패 시 빈 결과/`--`로 안전하게 동작합니다.
+
+## 10. v1.2.0 설정 화면 크래시 수정 (`SettingsActivity`)
+
+- 기존 `activity_settings.xml`은 Material3 전용 `com.google.android.material.materialswitch.MaterialSwitch` 6개를 MaterialComponents 테마에서 인플레이션하고 있었습니다(테마에 Material3 속성이 없어 인플레이션 실패 가능). AppCompat `androidx.appcompat.widget.SwitchCompat`으로 교체했습니다.
+- `SettingsActivity.onCreate()`를 단계별 `try/catch(Throwable)`로 격리합니다: 레이아웃 인플레이션 실패 → `recordStartupError` + 토스트 + `finish()`; 저장소/LLM 초기화 실패 → 동일; 창 설정·LLM 스피너·값 표시·리스너·권한 요약·상시 듣기 상태·즐겨찾기·최근 검색·버전 표시는 `safeSetup(label)`로 감싸 한 단계가 실패해도 나머지 화면이 계속 동작합니다.
+- 메인 화면의 설정 버튼(`btnSettings`)은 `openSettingsSafely()`로 `try/catch` 후 실패 시 `AriaApplication.recordStartupError` + 토스트로 처리합니다.
+- 새 설정 토글: `switchNavStyle`(내비게이션 전용 지도 스타일, 기본 ON), `switchSafetyAlerts`(과속 단속·어린이 보호구역 알림, 기본 ON). 기존 `switchNight`는 “주간 밝은 지도 테마”(기본 OFF = 다크 3D 내비 지도)로 의미가 바뀌어 `prefs.nightMode = !checked`로 저장됩니다.

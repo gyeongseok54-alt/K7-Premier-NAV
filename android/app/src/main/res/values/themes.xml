@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
     <style name="Theme.AriaNav" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/teal_600</item>
+        <item name="colorPrimary">@color/start_blue</item>
         <item name="colorPrimaryVariant">@color/navy_800</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorSecondary">@color/teal_500</item>
@@ -30,28 +30,58 @@
     </style>
 
     <style name="RoundIconButton">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
-        <item name="android:background">@drawable/bg_round_button</item>
-        <item name="android:padding">12dp</item>
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:padding">9dp</item>
         <item name="android:scaleType">centerInside</item>
-        <item name="android:tint">@color/text_primary</item>
+        <item name="android:tint">@color/control_icon</item>
         <item name="android:contentDescription">@null</item>
     </style>
 
     <style name="RoundTextButton">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
-        <item name="android:background">@drawable/bg_round_button</item>
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
         <item name="android:gravity">center</item>
-        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textColor">@color/control_icon</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- 안내 시작: 선명한 로열 블루 -->
+    <style name="StartButton" parent="Widget.MaterialComponents.Button">
+        <item name="android:textColor">@color/white</item>
+        <item name="backgroundTint">@color/start_blue</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:elevation">2dp</item>
+    </style>
+
+    <!-- 모의주행: 선명한 에메랄드 -->
+    <style name="SimButton" parent="Widget.MaterialComponents.Button">
+        <item name="android:textColor">@color/white</item>
+        <item name="backgroundTint">@color/emerald_600</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:elevation">2dp</item>
+    </style>
+
     <style name="PrimaryButton" parent="Widget.MaterialComponents.Button">
         <item name="android:textColor">@color/white</item>
-        <item name="backgroundTint">@color/teal_600</item>
+        <item name="backgroundTint">@color/start_blue</item>
         <item name="cornerRadius">13dp</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
@@ -64,7 +94,7 @@
 
     <style name="DarkButton" parent="Widget.MaterialComponents.Button">
         <item name="android:textColor">@color/white</item>
-        <item name="backgroundTint">@color/navy_900</item>
+        <item name="backgroundTint">@color/navy_800</item>
         <item name="cornerRadius">13dp</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
@@ -75,30 +105,34 @@
         <item name="android:insetBottom">0dp</item>
     </style>
 
+    <!-- 종료: 선명한 코랄 레드 -->
     <style name="DangerButton" parent="Widget.MaterialComponents.Button">
-        <item name="android:textColor">@color/red_500</item>
-        <item name="backgroundTint">@color/surface</item>
-        <item name="strokeColor">@color/red_500</item>
-        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="backgroundTint">@color/coral_500</item>
         <item name="cornerRadius">13dp</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">46dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <item name="android:elevation">2dp</item>
     </style>
 
+    <!-- 빠른 칩: 작은 흰색 알약 -->
     <style name="QuickChip" parent="Widget.MaterialComponents.Chip.Action">
         <item name="chipBackgroundColor">@color/chip_bg</item>
         <item name="android:textColor">@color/text_primary</item>
-        <item name="chipStrokeWidth">0dp</item>
-        <item name="chipCornerRadius">18dp</item>
-        <item name="chipMinHeight">38dp</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipStrokeColor">@color/hud_stroke</item>
+        <item name="chipCornerRadius">17dp</item>
+        <item name="chipMinHeight">34dp</item>
         <item name="chipIconVisible">false</item>
         <item name="checkedIconVisible">false</item>
         <item name="chipStartPadding">12dp</item>
         <item name="chipEndPadding">12dp</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">12.5sp</item>
         <item name="ensureMinTouchTargetSize">false</item>
     </style>
 </resources>
