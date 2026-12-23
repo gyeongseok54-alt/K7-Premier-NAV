@@ -1,0 +1,9 @@
+<resources>
+    <color name="surface">#132234</color>
+    <color name="surface_soft">#1B2E43</color>
+    <color name="text_primary">#F1F6FB</color>
+    <color name="text_secondary">#B8C7D8</color>
+    <color name="text_muted">#8DA0B5</color>
+    <color name="divider">#2A3D52</color>
+    <color name="teal_50">#153A3A</color>
+</resources>

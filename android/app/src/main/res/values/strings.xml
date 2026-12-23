@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">아리아 내비</string>
+    <string name="settings_title">설정</string>
+    <string name="offline_title">오프라인 지도</string>
+    <string name="search_hint">장소, 주소, 초성 검색</string>
+    <string name="aria">아리아</string>
+    <string name="navigation_channel_name">내비게이션 주행</string>
+    <string name="wake_channel_name">아리아 음성 호출</string>
+</resources>

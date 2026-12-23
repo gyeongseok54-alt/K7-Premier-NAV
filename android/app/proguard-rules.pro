@@ -1,0 +1,2 @@
+-keep class com.example.arianav.** { *; }
+-dontwarn org.maplibre.**
