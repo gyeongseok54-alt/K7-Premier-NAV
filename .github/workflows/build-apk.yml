@@ -24,9 +24,7 @@ jobs:
           java-version: '17'
 
       - name: Extract Android project
-        run: |
-          unzip -o AriaNav_Android_Project.zip -d android-project
-          find android-project -maxdepth 3 -type f | sort | head -100
+        run: unzip -o AriaNav_Android_Project.zip -d android-project
 
       - name: Install Android SDK packages
         run: |
@@ -38,16 +36,19 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Align Java and Kotlin JVM targets
+      - name: Align Java and Kotlin targets
         run: |
           cat >> android-project/app/build.gradle.kts <<'EOF'
 
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+
           tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
               kotlinOptions.jvmTarget = "17"
-          }
-          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
-              sourceCompatibility = "17"
-              targetCompatibility = "17"
           }
           EOF
 
