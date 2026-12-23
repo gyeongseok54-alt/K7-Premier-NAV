@@ -183,7 +183,29 @@ Caused by: org.maplibre.android.exceptions.MapLibreConfigurationException:
   6. `AriaApplication.onCreate()`에서는 지도 엔진을 초기화하지 않았습니다. 안전 모드에서 지도 엔진을 "아예 건드리지 않는" 기존 정책을 지키기 위해서입니다.
 - **빌드 검증(1.1.1)**: `assembleDebug` `BUILD SUCCESSFUL`(versionCode 4 / versionName 1.1.1), `lintDebug` 오류 0건, `aapt2 dump xmltree`에서 레이아웃 첫 자식이 `FrameLayout(mapContainer)`임을 확인. 실기기 실행은 이 환경에 기기가 없어 여전히 미검증입니다.
 
+## 6-2. `setHasStableIds` 호출 순서 크래시 수정 (1.1.2) — SM-P610 실제 스택트레이스 대응
+
+v1.1.1이 SM-P610에서 `MapView` 초기화를 통과한 직후 다음과 같은 실제 크래시를 보고했습니다.
+
+```
+java.lang.IllegalStateException: Cannot change whether this adapter has stable IDs while the adapter has registered observers.
+	at androidx.recyclerview.widget.RecyclerView$Adapter.setHasStableIds(RecyclerView.java:7884)
+	at com.example.arianav.MainActivity.setupSearch(MainActivity.kt:926)
+	at com.example.arianav.MainActivity.initActivity(MainActivity.kt:277)
+	at com.example.arianav.MainActivity.onCreate(MainActivity.kt:247)
+```
+
+- **원인**: `MainActivity.setupSearch()`에서 `b.searchResults.adapter = searchAdapter`로 RecyclerView에 어댑터를 먼저 붙여 옵저버(`RecyclerViewDataObserver`)가 등록된 상태에서 `searchAdapter.setHasStableIds(false)`를 호출했습니다. `RecyclerView.Adapter.setHasStableIds()`는 값이 같든 다르든 `hasObservers()`가 true이면 `IllegalStateException`을 던집니다.
+- **수정(1.1.2)**:
+  1. `MainActivity.setupSearch()`에서 `searchAdapter.setHasStableIds(false)`를 `b.searchResults.adapter = searchAdapter` **이전**으로 이동했습니다. (기본값도 false이지만 의도를 명시적으로 남기고 순서를 올바르게 유지)
+  2. `grep -rn "setHasStableIds" app/src/` 결과 `MainActivity.kt`의 이 1곳뿐임을 확인했습니다. `OfflineMapActivity`(OfflineRegionAdapter)·`SettingsActivity`(ArrayAdapter)는 `setHasStableIds`를 호출하지 않으며 어댑터를 붙인 뒤 어댑터 설정을 바꾸는 같은 패턴이 없습니다.
+  3. `initActivity()`의 `setupSearch()` 이후 경로(`setupListeners`·`setupBackNavigation`·`AriaAssistant`·`NavigationBus`·`registerWakeReceiver`·`adjustResponsiveWidths`·`setupMap`)를 훑어 View/Adapter/MapLibre 초기화 순서 문제가 없음을 확인했습니다. `setupMap()`은 `MapLibre.getInstance()` → `MapView(this)` 생성 → `mapContainer.addView` → `mv.onCreate()` 순서 그대로입니다.
+- **빌드 검증(1.1.2)**: `assembleDebug` `BUILD SUCCESSFUL`(versionCode 5 / versionName 1.1.2), `lintDebug` 오류 0건, `aapt2 dump badging`에서 `versionCode=5`·`versionName=1.1.2` 확인. 실기기 실행은 이 환경에 기기가 없어 여전히 미검증입니다.
+
 ## 7. 이 환경에서 실제로 확인한 것 / 못 한 것
+
+- **확인함(1.1.2)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=5`, `versionName=1.1.2` 확인, `setHasStableIds` 호출이 어댑터 부착 이전 1곳뿐임을 grep으로 확인, `lintDebug` 통과(오류 0건, 경고만), GitHub Actions `Build Android APK` 성공 및 `AriaNav-debug-apk` Artifact 생성 확인.
+- **확인함(1.1.1)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=4`, `versionName=1.1.1`, `minSdk 26`, `targetSdk 35` 확인, `aapt2 dump xmltree`에서 `activity_main.xml`에 `MapView`가 없고 `FrameLayout(@id/mapContainer)`가 첫 자식임을 확인, `lintDebug` 통과(오류 0건, 경고만), source/리소스에 API 키 하드코딩 없음.
 
 - **확인함(1.1.1)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=4`, `versionName=1.1.1`, `minSdk 26`, `targetSdk 35` 확인, `aapt2 dump xmltree`에서 `activity_main.xml`에 `MapView`가 없고 `FrameLayout(@id/mapContainer)`가 첫 자식임을 확인, `lintDebug` 통과(오류 0건, 경고만), source/리소스에 API 키 하드코딩 없음.
 - **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만).

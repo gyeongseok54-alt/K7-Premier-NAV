@@ -922,8 +922,10 @@ class MainActivity : AppCompatActivity() {
             onClick = { place -> onPlaceSelected(place) },
             onFavoriteClick = { place -> onFavoriteClicked(place) }
         )
-        b.searchResults.adapter = searchAdapter
+        // setHasStableIds must be called BEFORE attaching the adapter to the RecyclerView,
+        // otherwise RecyclerView throws IllegalStateException (observers are already registered).
         searchAdapter.setHasStableIds(false)
+        b.searchResults.adapter = searchAdapter
     }
 
     private fun searchCenter(): Pt? {
