@@ -82,7 +82,7 @@ class MainActivity : android.app.Activity(), LocationListener {
         val search = EditText(this).apply {
             hint = "어디로 갈까요?"
             textSize = 17f
-            singleLine = true
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             background = null
             setTextColor(ink)
