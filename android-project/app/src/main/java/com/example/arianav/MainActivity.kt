@@ -21,6 +21,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -72,6 +73,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
+import org.maplibre.android.WellKnownTileServer
 import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.Marker
@@ -227,6 +229,7 @@ class MainActivity : AppCompatActivity() {
 
     // Startup / crash-safety state
     private var safeMode = false
+    private var mapView: MapView? = null
     private var mapViewCreated = false
     private var mapInitError: String? = null
     private var crashDialogShown = false
@@ -440,13 +443,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::b.isInitialized && mapViewCreated) safeMapCall("시작") { b.mapView.onStart() }
+        if (::b.isInitialized) mapView?.let { mv -> safeMapCall("시작") { mv.onStart() } }
     }
 
     override fun onResume() {
         super.onResume()
         if (!::b.isInitialized || !::prefs.isInitialized) return
-        if (mapViewCreated) safeMapCall("재개") { b.mapView.onResume() }
+        mapView?.let { mv -> safeMapCall("재개") { mv.onResume() } }
         try {
             val pref3d = prefs.use3D
             if (pref3d != is3D) {
@@ -463,9 +466,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (::b.isInitialized && mapViewCreated) {
+        mapView?.let { mv ->
             try {
-                b.mapView.onPause()
+                mv.onPause()
             } catch (_: Throwable) {
             }
         }
@@ -473,9 +476,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        if (::b.isInitialized && mapViewCreated) {
+        mapView?.let { mv ->
             try {
-                b.mapView.onStop()
+                mv.onStop()
             } catch (_: Throwable) {
             }
         }
@@ -484,9 +487,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onLowMemory() {
         super.onLowMemory()
-        if (::b.isInitialized && mapViewCreated) {
+        mapView?.let { mv ->
             try {
-                b.mapView.onLowMemory()
+                mv.onLowMemory()
             } catch (_: Throwable) {
             }
         }
@@ -521,12 +524,14 @@ class MainActivity : AppCompatActivity() {
             }
             wakeReceiverRegistered = false
         }
-        if (::b.isInitialized && mapViewCreated) {
+        mapView?.let { mv ->
             try {
-                b.mapView.onDestroy()
+                mv.onDestroy()
             } catch (_: Throwable) {
             }
         }
+        mapView = null
+        mapViewCreated = false
         // A normal finish (user closed the app after startup) should not trigger Safe Mode next time.
         if (isFinishing && !isChangingConfigurations) {
             AriaApplication.markStartupComplete(this)
@@ -536,9 +541,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::b.isInitialized && mapViewCreated) {
+        mapView?.let { mv ->
             try {
-                b.mapView.onSaveInstanceState(outState)
+                mv.onSaveInstanceState(outState)
             } catch (_: Throwable) {
             }
         }
@@ -655,14 +660,19 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Map
 
     private fun setupMap(savedInstanceState: Bundle?) {
+        // MapLibre must be initialized before a MapView is created. The layout now only has
+        // an empty FrameLayout (mapContainer), so binding inflation never touches MapLibre.
+        // The 3-arg overload is idempotent: calling it again after an Activity relaunch
+        // simply re-applies the tile server options without recreating the engine.
         try {
-            MapLibre.getInstance(applicationContext)
+            MapLibre.getInstance(applicationContext, null, WellKnownTileServer.MapLibre)
         } catch (t: Throwable) {
             onMapInitFailure("지도 엔진을 초기화하지 못했습니다", t)
             return
         }
         try {
-            b.mapView.addOnDidFailLoadingMapListener { error ->
+            val mv = MapView(this)
+            mv.addOnDidFailLoadingMapListener { error ->
                 runOnUiThread {
                     if (isFinishing) return@runOnUiThread
                     try {
@@ -674,10 +684,18 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            b.mapView.addOnDidFinishLoadingStyleListener { }
-            b.mapView.onCreate(savedInstanceState)
+            mv.addOnDidFinishLoadingStyleListener { }
+            b.mapContainer.addView(
+                mv,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            mapView = mv
+            mv.onCreate(savedInstanceState)
             mapViewCreated = true
-            b.mapView.getMapAsync { mapLibreMap ->
+            mv.getMapAsync { mapLibreMap ->
                 try {
                     map = mapLibreMap
                     mapReady = true
@@ -712,6 +730,7 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (t: Throwable) {
             mapViewCreated = false
+            mapView = null
             onMapInitFailure("지도 화면을 초기화하지 못했습니다", t)
         }
     }

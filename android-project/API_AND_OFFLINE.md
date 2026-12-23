@@ -159,7 +159,32 @@ v1.0.0이 SM-P610에서 설치 후 켜자마자 종료된다는 피드백을 받
 - `android:enableOnBackInvokedCallback="true"`(Android 13 예측 뒤로가기)는 사용하지 않는 기능이라 제거해 기기별 호환 위험을 줄였습니다. `android:hardwareAccelerated="true"` 명시. 포그라운드 서비스 시작은 사용자 설정으로 상시 듣기를 켠 경우에만 호출되며 try/catch로 보호합니다.
 - **미검증**: 이 환경에는 실기기가 없어 위 방어 조치의 실기기 동작(지도 정상 표시 여부, 크래시 다이얼로그, 안전 모드)은 확인하지 못했습니다. v1.1.0 설치 후에도 종료된다면 `/sdcard/Android/data/com.example.arianav/files/last_crash.txt`(또는 앱 내부 `files/last_crash.txt`)와 `adb logcat -b crash`를 보내 주세요.
 
+## 6-1. `MapView` 인플레이션 크래시 수정 (1.1.1) — SM-P610 실제 스택트레이스 대응
+
+v1.1.0이 SM-P610에서 다음과 같은 실제 크래시를 보고했습니다.
+
+```
+android.view.InflateException: Binary XML file line #12 in com.example.arianav:layout/activity_main: Error inflating class <unknown>
+  at com.example.arianav.databinding.ActivityMainBinding.inflate(ActivityMainBinding.java:353)
+  at com.example.arianav.MainActivity.initActivity(MainActivity.kt:258)
+Caused by: org.maplibre.android.exceptions.MapLibreConfigurationException:
+  Using MapView requires calling MapLibre.getInstance(Context context, String apiKey, WellKnownTileServer wellKnownTileServer) before inflating or creating the view.
+  at org.maplibre.android.maps.MapView.initialize(MapView.java:132)
+  at org.maplibre.android.maps.MapView.<init>(MapView.java:106)
+```
+
+- **원인**: `activity_main.xml`에 `<org.maplibre.android.maps.MapView>`가 포함되어 있어 `ActivityMainBinding.inflate()`가 `MapLibre.getInstance()`보다 먼저 `MapView` 생성자를 호출했습니다(v1.1.0은 `setupMap()` 안에서야 `getInstance()`를 호출). 안전 모드에서도 인플레이션이 지도를 건드려 동일하게 종료될 수 있었습니다.
+- **수정(1.1.1)**:
+  1. `activity_main.xml`의 `MapView`를 `<FrameLayout android:id="@+id/mapContainer" android:layout_width="match_parent" android:layout_height="match_parent" />`로 교체했습니다. 이제 ViewBinding 인플레이션은 MapLibre를 전혀 호출하지 않습니다.
+  2. 정상 모드(`safeMode == false`)의 `MainActivity.setupMap(savedInstanceState)`에서만 `MapLibre.getInstance(applicationContext, null, WellKnownTileServer.MapLibre)`를 `try/catch(Throwable)` 안에서 호출합니다. MapLibre 11.8.0 AAR에서 `javap`로 확인한 실제 시그니처는 `getInstance(Context, String, WellKnownTileServer)`이고 `WellKnownTileServer.MapLibre` enum 값이 존재합니다. 같은 클래스 바이트코드를 확인한 결과 `INSTANCE`가 이미 있으면 새로 만들지 않고 옵션만 다시 적용하는 중복 호출 안전 구현입니다.
+  3. 초기화 성공 후에만 `val mv = MapView(this)`를 코드로 생성하고 `b.mapContainer.addView(mv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))`로 붙인 뒤 `mv.onCreate(savedInstanceState)`를 호출합니다. 실패하면 `mapView = null`로 두고 기존 오류 배너로 안내합니다.
+  4. `MainActivity`의 `mapView`를 `private var mapView: MapView? = null`(nullable)로 변경하고 `onStart/onResume/onPause/onStop/onLowMemory/onDestroy/onSaveInstanceState`를 모두 `mapView?.let { ... try/catch(Throwable) }`로 안전 호출합니다. 액티비티 재실행(`handleRelaunchActivityLocally`) 시에도 `getInstance` 중복 호출과 nullable 생명주기를 모두 처리합니다. 매니페스트의 `MainActivity`는 `configChanges`(orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden)를 유지합니다.
+  5. 다른 레이아웃 XML 전체를 grep해 `org.maplibre.android.maps.MapView`가 `activity_main.xml`에만 있었음을 확인했습니다. `activity_offline_map.xml`·`activity_settings.xml` 등에는 없습니다. `OfflineMapActivity`도 동일한 3인자 `MapLibre.getInstance(applicationContext, null, WellKnownTileServer.MapLibre)`를 `try/catch` 안에서 호출하도록 맞췄습니다.
+  6. `AriaApplication.onCreate()`에서는 지도 엔진을 초기화하지 않았습니다. 안전 모드에서 지도 엔진을 "아예 건드리지 않는" 기존 정책을 지키기 위해서입니다.
+- **빌드 검증(1.1.1)**: `assembleDebug` `BUILD SUCCESSFUL`(versionCode 4 / versionName 1.1.1), `lintDebug` 오류 0건, `aapt2 dump xmltree`에서 레이아웃 첫 자식이 `FrameLayout(mapContainer)`임을 확인. 실기기 실행은 이 환경에 기기가 없어 여전히 미검증입니다.
+
 ## 7. 이 환경에서 실제로 확인한 것 / 못 한 것
 
-- **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, `minSdk 26`, `targetSdk 35`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만), 소스/리소스에 API 키 하드코딩 없음.
+- **확인함(1.1.1)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성(약 50 MB), `aapt2 dump badging`에서 `versionCode=4`, `versionName=1.1.1`, `minSdk 26`, `targetSdk 35` 확인, `aapt2 dump xmltree`에서 `activity_main.xml`에 `MapView`가 없고 `FrameLayout(@id/mapContainer)`가 첫 자식임을 확인, `lintDebug` 통과(오류 0건, 경고만), source/리소스에 API 키 하드코딩 없음.
+- **확인함(1.1.0)**: Gradle `assembleDebug` 실제 성공, `app-debug.apk` 생성, `aapt2 dump badging`에서 `versionCode=3`, `versionName=1.1.0`, 매니페스트에 `AriaApplication`·`allowBackup=false`·`networkSecurityConfig` 반영, `lintDebug` 통과(오류 0건, 경고만).
 - **확인 못 함**: SM-P610 또는 에뮬레이터 설치·실행, v1.0.0 시작 크래시의 실제 logcat 재현, 실제 LLM API 호출(키 없음), TTS/SpeechRecognizer 실제 음성, GPS 실주행, MapLibre 타일 렌더링·오프라인 다운로드, Overpass 실호출. 실기기 체크리스트는 `README.md`를 참고하세요.

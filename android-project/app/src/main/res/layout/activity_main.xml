@@ -6,8 +6,9 @@
     android:layout_height="match_parent"
     android:background="@color/navy_900">
 
-    <org.maplibre.android.maps.MapView
-        android:id="@+id/mapView"
+    <!-- MapView is added programmatically after MapLibre.getInstance() succeeds. -->
+    <FrameLayout
+        android:id="@+id/mapContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 

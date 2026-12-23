@@ -1,9 +1,9 @@
-# 아리아 내비게이션 (ARIA NAV) — Android 1.1.0
+# 아리아 내비게이션 (ARIA NAV) — Android 1.1.1
 
-삼성 갤럭시 탭 S6 Lite(**SM-P610, RAM 4GB, 1280×800 가로**)에서 실제 설치·실행할 수 있도록 다시 만든 한국형 안드로이드 내비게이션 앱입니다. 기존 `AriaNav_Android_Project.zip`의 빈 보라색 지도 문제를 없애고, 검색·실제 도로 경로·턴바이턴·모의주행·실제 GPS 주행·아리아 음성 명령·오프라인 지도까지 하나의 앱으로 연결했습니다. **1.1.0**에서는 사용자가 설정에 직접 입력한 API 키로 동작하는 **아리아 AI(LLM API) 하이브리드 모드**와 **시작 크래시 방어/리포터·안전 모드**를 추가했습니다.
+삼성 갤럭시 탭 S6 Lite(**SM-P610, RAM 4GB, 1280×800 가로**)에서 실제 설치·실행할 수 있도록 다시 만든 한국형 안드로이드 내비게이션 앱입니다. 기존 `AriaNav_Android_Project.zip`의 빈 보라색 지도 문제를 없애고, 검색·실제 도로 경로·턴바이턴·모의주행·실제 GPS 주행·아리아 음성 명령·오프라인 지도까지 하나의 앱으로 연결했습니다. **1.1.0**에서는 사용자가 설정에 직접 입력한 API 키로 동작하는 **아리아 AI(LLM API) 하이브리드 모드**와 **시작 크래시 방어/리포터·안전 모드**를 추가했고, **1.1.1**에서는 SM-P610에서 보고된 `MapView` 레이아웃 인플레이션 크래시(`MapLibreConfigurationException`)를 근본 수정했습니다.
 
 - 패키지명: `com.example.arianav` (기존 설치본과 호환되는 패키지명 유지)
-- 버전: `versionCode 3`, `versionName 1.1.0`
+- 버전: `versionCode 4`, `versionName 1.1.1`
 - SDK: `minSdk 26`, `targetSdk 35`, `compileSdk 35`
 - 툴체인: JDK 17, Kotlin 2.0.21, Gradle 8.9, AGP 8.7.3
 - UI: Compose 대신 **ViewBinding + XML** (4GB RAM 태블릿에서 메모리·초기화 부담 최소화)
@@ -34,6 +34,7 @@
 8-1. **아리아 AI (LLM API, 1.1.0 신규)** — 설정에서 **OpenAI**(`gpt-4o-mini`), **Google Gemini**(`gemini-2.0-flash`, OpenAI 호환 엔드포인트), **직접 입력(OpenAI 호환: Groq/OpenRouter/Together/Ollama 등)** 중 선택. 명확한 13종 단축 명령은 기기 내부에서 무료·즉시 실행하고, 규칙에 없는 자연어 질문·복합 요청만 `AriaLlmClient`(HttpURLConnection, 타임아웃 15초)로 보내 `{"reply","action","query"}` JSON을 받아 reply를 카드+한국어 TTS로 읽고 실제 앱 동작(검색·길찾기·주변·확대/축소·3D/2D·모의주행·집/회사·현재 위치·안내 종료)을 실행합니다. JSON이 아니면 일반 텍스트를 그대로 읽고, HTTP 401/403/404/429/5xx·네트워크 오류는 한국어로 안내하며 실패 시 로컬 규칙으로 폴백합니다. 설정의 **연결 테스트**는 실제 짧은 요청으로 성공/실패와 응답 시간을 표시합니다.
    - **보안**: API 키는 소스·리소스·BuildConfig·gradle.properties에 넣지 않았습니다. 설정 화면에서 사용자가 입력한 키만 기기 내부에서 **Android Keystore AES-256-GCM**으로 암호화해 저장(`data/ApiKeyCipher.kt`)하며, `allowBackup="false"`·백업 제외 규칙으로 백업/기기 이전에서 빠지고, 로그·화면에 키를 표시하지 않습니다. 엔드포인트는 HTTPS만 허용(localhost만 HTTP). 자세한 내용은 `API_AND_OFFLINE.md` 5장.
 8-2. **시작 크래시 방어·리포터·안전 모드 (1.1.0 신규)** — v1.0.0이 SM-P610에서 “켜자마자 꺼짐”으로 보고된 건을 받아 시작 경로를 감사했습니다. `AriaApplication`이 전역 `UncaughtExceptionHandler`로 스택을 `filesDir/last_crash.txt`·`getExternalFilesDir(null)/last_crash.txt`에 저장하고 다음 실행 때 다이얼로그(복사 가능)로 보여 줍니다. `MapLibre.getInstance()`·`MapView` 콜백·라이프사이클, TTS, SpeechRecognizer, 설정/오프라인 화면 초기화를 각각 `Throwable`로 감싸 한 기능이 실패해도 앱이 계속 열리며, 이전 시작이 지도 초기화 전에 끊기면 다음 실행은 **자동 안전 모드**(지도 엔진 건너뜀, 배너의 “정상 모드로 다시 시작” 버튼으로 재시도)로 엽니다. 레이아웃 인플레이션 실패 시에는 비상 화면을 표시합니다. 자세한 원인 추정과 조치는 `API_AND_OFFLINE.md` 6장.
+8-3. **`MapView` 인플레이션 크래시 수정 (1.1.1 신규)** — v1.1.0이 SM-P610에서 `android.view.InflateException: Binary XML file line #12 in com.example.arianav:layout/activity_main` → `MapLibreConfigurationException: Using MapView requires calling MapLibre.getInstance(...) before inflating or creating the view`로 즉시 종료된 실제 스택트레이스를 받아 수정했습니다. `activity_main.xml`에서 `org.maplibre.android.maps.MapView`를 제거하고 빈 `FrameLayout(@id/mapContainer)`로 교체해 ViewBinding 인플레이션은 MapLibre를 전혀 건드리지 않습니다. 정상 모드에서만 `MainActivity.setupMap()`이 `MapLibre.getInstance(applicationContext, null, WellKnownTileServer.MapLibre)`(11.8.0 실제 3인자 시그니처, 중복 호출 안전)을 `try/catch(Throwable)` 안에서 성공시킨 뒤 `MapView(this)`를 코드로 생성해 `mapContainer`에 부착하고 `mv.onCreate(savedInstanceState)`를 호출합니다. `MainActivity`의 `mapView`는 nullable이며 `onStart/onResume/onPause/onStop/onLowMemory/onDestroy/onSaveInstanceState`는 모두 `mapView?.`로 안전 호출합니다. 안전 모드에서는 지도 엔진을 아예 초기화하지 않습니다. 다른 레이아웃(`activity_offline_map.xml`·`activity_settings.xml`)에는 `MapView`가 없음을 확인했고 `OfflineMapActivity`도 동일한 3인자 초기화를 사용합니다. 자세한 내용은 `API_AND_OFFLINE.md` 6-1장.
 9. **음성 안내** — `GuidanceSpeaker`가 한국어 TTS로 500m/200m/도착/재탐색/출발을 안내. 설정 볼륨(0~100%) 적용, 일반 2.2초·동일 안내 8초·단계별 쿨다운으로 반복 방지.
 10. **오프라인 지도** — MapLibre `OfflineManager`로 9개 권역(서울, 경기 남부·화성·수원, 경기 북부, 인천, 부산, 대전, 대구, 광주, 제주)을 바운딩 박스·줌 범위로 다운로드. 진행률·저장 용량·완료 상태 표시, 일시정지/계속, 삭제 지원. **오프라인 경로 탐색은 미구현**임을 화면과 문서에 명시.
 11. **설정 화면** — 음성 안내 ON/OFF, 볼륨, 아리아 상시 듣기(권한·배터리 안내), 기본 3D, 야간 지도, 기본 확대, **아리아 AI (LLM API) 설정**(사용 토글·제공자 스피너·엔드포인트 URL·모델명·API 키 마스킹 입력·저장·연결 테스트·키 삭제·실패 시 로컬 폴백·요금/보안 안내), 오프라인 지도 관리, 즐겨찾기 삭제, 최근 검색 삭제(최대 30건), 위치/마이크/알림 권한 상태, 앱 정보.
@@ -65,9 +66,9 @@ android-project/
 
 ## 4. 빌드 검증 결과
 
-- **실제 로컬 빌드 성공 (1.1.0)**: JDK 17 + Android SDK 35 + Gradle 8.9 Wrapper로 `./gradlew assembleDebug` → `BUILD SUCCESSFUL` (이 환경의 JVM 메모리 제약으로 `-Dorg.gradle.jvmargs="-Xmx1536m -Dfile.encoding=UTF-8"` 사용)
+- **실제 로컬 빌드 성공 (1.1.1)**: JDK 17 + Android SDK 35 + Gradle 8.9 Wrapper로 `./gradlew assembleDebug` → `BUILD SUCCESSFUL` (이 환경의 JVM 메모리 제약으로 `-Dorg.gradle.jvmargs="-Xmx1536m -Dfile.encoding=UTF-8"` 사용)
 - **실제 APK 산출**: `app/build/outputs/apk/debug/app-debug.apk` (약 50 MB, 4개 ABI `arm64-v8a / armeabi-v7a / x86 / x86_64` 포함, `.so` 비압축·4096B 페이지 정렬 확인)
-- `aapt2 dump badging`: `package=com.example.arianav`, `minSdkVersion=26`, `targetSdkVersion=35`, `versionCode=3`, `versionName=1.1.0` 확인. 매니페스트에 `application android:name=.AriaApplication`, `allowBackup=false`, `dataExtractionRules`·`fullBackupContent`·`networkSecurityConfig` 반영 확인
+- `aapt2 dump badging`: `package=com.example.arianav`, `minSdkVersion=26`, `targetSdkVersion=35`, `versionCode=4`, `versionName=1.1.1` 확인. `aapt2 dump xmltree`로 `res/layout/activity_main.xml` 최상위 배경 아래 첫 자식이 `FrameLayout(@id/mapContainer)`이며 `org.maplibre.android.maps.MapView`가 없음을 확인. 매니페스트에 `application android:name=.AriaApplication`, `allowBackup=false`, `dataExtractionRules`·`fullBackupContent`·`networkSecurityConfig` 반영 확인
 - **`lintDebug` 성공**: 오류 0건 (한국어 하드코딩 문자열·미사용 리소스·성능 권고 등 경고만 남음)
 - **보안 확인**: 소스·리소스·gradle 파일에 API 키/String 하드코딩 없음, AI 키는 `AppPreferences`→`ApiKeyCipher`(Android Keystore AES-256-GCM) 암호문만 저장
 - 이미지·문서용 파일 위치:
@@ -111,6 +112,7 @@ cd android-project
 - [ ] 설정 → 아리아 상시 듣기 ON 시 마이크/알림 권한, 배터리 소모 안내 확인. 제조사 제한으로 실패해도 버튼 호출은 되는지 확인
 - [ ] 설정 → 오프라인 지도 관리에서 서울 등 권역 다운로드 진행률·저장 용량·삭제 확인 (Wi‑Fi 권장)
 - [ ] **1.1.0 시작 확인**: 앱을 눌러 바로 열리는지(종료되지 않는지), 지도가 뜨지 않아도 상단 배너와 함께 앱이 살아 있는지 확인. 강제로 비정상 종료 후 재실행 시 크래시 다이얼로그·안전 모드 동작 확인
+- [ ] **1.1.1 크래시 수정 확인**: 앱 실행 시 `InflateException`/`MapLibreConfigurationException` 없이 바로 메인 화면이 열리고 지도가 표시되는지 확인. 설정 → 오프라인 지도 화면도 정상 진입되는지 확인
 - [ ] 설정 → **아리아 AI (LLM API) 설정**: 제공자 선택 시 URL·모델 자동 채움, API 키 입력·저장(키 칸 비워짐, “API 키: 저장됨” 표시), **연결 테스트** 성공/실패 메시지와 응답 시간, **키 삭제** 확인
 - [ ] AI 사용 ON + 키 저장 후 자연어 질문(예: “지금 주변 설명해줘”, “3d로 바꾸고 확대해줘”) → 상단 카드에 `[AI 답변 중...]` → `아리아 · AI` 짧은 답변 + TTS + 해당 동작 실행, 실패 시 로컬 폴백 확인
 - [ ] 앱을 회전(가로↔세로)해도 지도와 검색 패널이 깨지지 않는지 확인

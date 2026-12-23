@@ -30,7 +30,11 @@ class OfflineMapActivity : AppCompatActivity() {
             b = ActivityOfflineMapBinding.inflate(layoutInflater)
             setContentView(b.root)
             try {
-                org.maplibre.android.MapLibre.getInstance(applicationContext)
+                org.maplibre.android.MapLibre.getInstance(
+                    applicationContext,
+                    null,
+                    org.maplibre.android.WellKnownTileServer.MapLibre
+                )
                 manager = OfflineMapManager(this)
             } catch (t: Throwable) {
                 Toast.makeText(this, "오프라인 지도 엔진을 시작하지 못했습니다: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
