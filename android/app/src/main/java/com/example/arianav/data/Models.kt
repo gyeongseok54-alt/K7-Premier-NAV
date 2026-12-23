@@ -12,7 +12,9 @@ data class Place(
     val lat: Double,
     val lon: Double,
     val category: String = "",
-    val source: String = ""
+    val source: String = "",
+    /** v1.2.3: 검색 결과 카드에 함께 표시할 실제 데이터(예: 오피넷 휘발유/경유 가격). 비어 있으면 숨김. */
+    val extra: String = ""
 ) {
     fun toPt(): Pt = Pt(lat, lon)
     fun key(): String = "%.5f,%.5f".format(lat, lon)

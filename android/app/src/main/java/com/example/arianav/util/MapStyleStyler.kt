@@ -20,6 +20,7 @@ import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
 import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.SymbolLayer
@@ -41,10 +42,24 @@ object MapStyleStyler {
         }
     }
 
-    /** 스타일 로드 직후 호출: 한글 지명 우선(항상) + (설정 시) 내비게이션 색상 재스타일링 */
-    fun apply(style: Style, night: Boolean, navStyle: Boolean) {
+    /**
+     * 스타일 로드 직후 호출: 한글 지명 우선(항상) + (설정 시) 내비게이션 색상 재스타일링.
+     * v1.2.3: roadLabels=false(기본)이면 지도 위 도로명 글씨 레이어를 숨깁니다.
+     * (도로명은 하단 중앙 알약과 좌측 회전 안내 카드에 계속 정확히 표시됩니다.)
+     */
+    fun apply(style: Style, night: Boolean, navStyle: Boolean, roadLabels: Boolean = false) {
         applyKoreanLabels(style)
-        if (navStyle) applyNavigationMapStyle(style, night)
+        if (navStyle) applyNavigationMapStyle(style, night, roadLabels) else applyRoadLabelVisibility(style, roadLabels)
+    }
+
+    /** 도로명 텍스트 라벨 레이어만 표시/숨김 (고속도로 번호 방패·지명 라벨은 건드리지 않음). */
+    fun applyRoadLabelVisibility(style: Style, show: Boolean) {
+        for (id in ROAD_LABEL_LAYERS) {
+            safe {
+                val layer = style.getLayer(id) as? SymbolLayer ?: return@safe
+                layer.setProperties(visibility(if (show) Property.VISIBLE else Property.NONE))
+            }
+        }
     }
 
     /**
@@ -71,28 +86,28 @@ object MapStyleStyler {
     }
 
     /** 주간/야간 내비게이션 팔레트로 레이어를 다시 칠합니다. */
-    fun applyNavigationMapStyle(style: Style, night: Boolean) {
-        // v1.2.0 다크(기본, 참고 사진/Gen5W 스타일): 어두운 슬레이트 배경 + 입체 빌딩 + 어두운 아스팔트 도로
-        // 주간(밝은 내비 테마): 이전 항목의 TMAP/네이버 감성 밝은 팔레트(고속도로 오렌지·간선 골드·보조 화이트)
-        val bg = if (night) "#0F1623" else "#EEF1F5"
-        val park = if (night) "#1F3A30" else "#DCEBD9"
-        val parkLine = if (night) "#2B4A3F" else "#C5DCC1"
-        val residential = if (night) "#141C29" else "#EDF0F5"
-        val water = if (night) "#15324D" else "#BBD9F7"
-        val waterLine = if (night) "#1E4568" else "#9FC6EE"
-        val building = if (night) "#2A3445" else "#E2E7EE"
-        val building3d = if (night) "#2E3A4C" else "#DDE3EC"
+    fun applyNavigationMapStyle(style: Style, night: Boolean, roadLabels: Boolean = false) {
+        // v1.2.3: 도로 시인성 강화. 배경(#0B1220)과 아스팔트·간선이 확 구분되고 외곽선(casing) 대비를 높였습니다.
+        // 다크: 슬레이트·골드·앰버 고대비 / 주간: 화이트·골드·오렌지 고대비
+        val bg = if (night) "#0B1220" else "#EEF1F5"
+        val park = if (night) "#183327" else "#DCEBD9"
+        val parkLine = if (night) "#2B5544" else "#C5DCC1"
+        val residential = if (night) "#111827" else "#EDF0F5"
+        val water = if (night) "#14375A" else "#BBD9F7"
+        val waterLine = if (night) "#236094" else "#9FC6EE"
+        val building = if (night) "#263042" else "#E2E7EE"
+        val building3d = if (night) "#2C394E" else "#DDE3EC"
 
-        // 도로 위계 색상
-        val motorway = if (night) "#2A3344" else "#F59E0B"
-        val motorwayCase = if (night) "#4A5A72" else "#B45309"
-        val motorwayLink = if (night) "#2A3344" else "#FBBF24"
-        val trunkPrimary = if (night) "#263042" else "#FFE082"
-        val trunkCase = if (night) "#44536B" else "#9CA8B8"
-        val secondary = if (night) "#232C3A" else "#FFFFFF"
-        val secondaryCase = if (night) "#3A475C" else "#CBD5E1"
-        val minor = if (night) "#1D2532" else "#FFFFFF"
-        val minorCase = if (night) "#2E394B" else "#D5DCE6"
+        // 도로 위계 색상 (v1.2.3 고대비·고시인성)
+        val motorway = if (night) "#F59E0B" else "#F97316"
+        val motorwayCase = if (night) "#FFE2A8" else "#B45309"
+        val motorwayLink = if (night) "#FBBF24" else "#FB923C"
+        val trunkPrimary = if (night) "#CBD5E1" else "#FFD54F"
+        val trunkCase = if (night) "#FFFFFF" else "#A88B2E"
+        val secondary = if (night) "#475569" else "#FFFFFF"
+        val secondaryCase = if (night) "#94A3B8" else "#B8C4D4"
+        val minor = if (night) "#334155" else "#FFFFFF"
+        val minorCase = if (night) "#64748B" else "#CBD5E1"
 
         // 1) 배경·녹지·수계·건물 ------------------------------------------------
         safe { (style.getLayer("background") as? BackgroundLayer)?.setProperties(backgroundColor(bg)) }
@@ -126,42 +141,42 @@ object MapStyleStyler {
         }
 
         // 2) 도로 위계 ------------------------------------------------------------
-        // 고속도로: 선명한 오렌지/앰버 + 진한 외곽선
+        // 고속도로: 선명한 앰버/오렌지 + 밝은 골드 엣지, 두께 대폭 보강
         for (id in MOTORWAY_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorway), lineWidth(width(2.2f, 4.5f, 7.5f, 12f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorway), lineWidth(width(3.0f, 6.2f, 10.5f, 16.5f))) }
         }
         for (id in MOTORWAY_CASE_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(4f, 7.5f, 11.5f, 17f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(5.4f, 10.2f, 16.5f, 23.5f))) }
         }
         for (id in MOTORWAY_LINK_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayLink), lineWidth(width(1.6f, 3.2f, 5.5f, 9f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayLink), lineWidth(width(2.2f, 4.4f, 7.4f, 12f))) }
         }
         for (id in MOTORWAY_LINK_CASE_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(3f, 5.4f, 8.4f, 12.5f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(motorwayCase), lineWidth(width(4f, 7.4f, 11.5f, 16.8f))) }
         }
 
-        // 국도·간선도로: 밝은 골드/옐로우 + 회색 외곽선
+        // 국도·간선도로: 굵고 깔끔한 슬레이트(주간 골드) + 화이트/골드 엣지
         for (id in TRUNK_PRIMARY_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkPrimary), lineWidth(width(1.7f, 3.4f, 5.8f, 9.5f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkPrimary), lineWidth(width(2.4f, 4.8f, 8.2f, 13f))) }
         }
         for (id in TRUNK_PRIMARY_CASE_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkCase), lineWidth(width(3f, 5.8f, 9f, 13.5f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(trunkCase), lineWidth(width(4.2f, 7.8f, 12.2f, 18f))) }
         }
 
-        // 보조간선: 선명한 화이트 + 연회색 외곽선
+        // 보조간선: 기존보다 약 35% 두껍고 밝은 외곽선으로 선명하게
         for (id in SECONDARY_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondary), lineWidth(width(1.2f, 2.4f, 4.4f, 7f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondary), lineWidth(width(1.7f, 3.4f, 5.8f, 9f))) }
         }
         for (id in SECONDARY_CASE_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondaryCase), lineWidth(width(2.4f, 4.2f, 6.8f, 10f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(secondaryCase), lineWidth(width(3.0f, 5.4f, 8.6f, 12.6f))) }
         }
 
-        // 이면도로: 깔끔한 연회색/흰색, 낮은 줌에서는 얇게
+        // 이면도로: 배경보다 확실히 밝은 아스팔트 + 선명한 외곽선
         for (id in MINOR_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minor), lineWidth(width(0.8f, 1.4f, 2.4f, 3.8f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minor), lineWidth(width(1.0f, 1.9f, 3.2f, 5f))) }
         }
         for (id in MINOR_CASE_LAYERS) {
-            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minorCase), lineWidth(width(1.6f, 2.4f, 3.8f, 5.4f))) }
+            safe { (style.getLayer(id) as? LineLayer)?.setProperties(lineColor(minorCase), lineWidth(width(1.9f, 3.1f, 4.9f, 6.8f))) }
         }
 
         // 3) 라벨 정리: 자잘한 POI는 높은 줌(17+)에서만, 주요 지명/도로명은 또렷하게 ----
@@ -172,27 +187,32 @@ object MapStyleStyler {
             safe { (style.getLayer(id) as? SymbolLayer)?.setMinZoom(16f) }
         }
 
-        val placeText = if (night) "#F1F5F9" else "#1E293B"
-        val placeHalo = if (night) "#0F1622" else "#FFFFFF"
-        val roadText = if (night) "#E2E8F0" else "#334155"
-        val waterText = if (night) "#7FB3E0" else "#2F6EA8"
-        val waterHalo = if (night) "#0B1A2B" else "#EAF3FF"
+        val placeText = if (night) "#F8FAFC" else "#1E293B"
+        val placeHalo = if (night) "#0B1220" else "#FFFFFF"
+        val roadText = if (night) "#F1F5F9" else "#334155"
+        val waterText = if (night) "#8CC4F0" else "#2F6EA8"
+        val waterHalo = if (night) "#0B1220" else "#EAF3FF"
 
         for (id in PLACE_LABEL_LAYERS) {
             safe {
                 (style.getLayer(id) as? SymbolLayer)?.setProperties(
                     textColor(placeText),
                     textHaloColor(placeHalo),
-                    textHaloWidth(1.4f)
+                    textHaloWidth(1.8f)
                 )
             }
         }
+        // v1.2.3: 도로명 글씨 레이어는 설정값(기본 OFF)에 따라 숨김/표시.
+        // 표시할 때는 글자 크기를 소폭 키우고 진한 halo(#0B1220, 2.0)로 어두운 배경에서도 쨍하게 읽히게 합니다.
         for (id in ROAD_LABEL_LAYERS) {
             safe {
-                (style.getLayer(id) as? SymbolLayer)?.setProperties(
+                val layer = style.getLayer(id) as? SymbolLayer ?: return@safe
+                layer.setProperties(
+                    visibility(if (roadLabels) Property.VISIBLE else Property.NONE),
                     textColor(roadText),
                     textHaloColor(placeHalo),
-                    textHaloWidth(1.5f)
+                    textHaloWidth(2.0f),
+                    textSize(13f)
                 )
             }
         }
@@ -311,7 +331,9 @@ object MapStyleStyler {
     )
     private val ROAD_LABEL_LAYERS = listOf(
         "highway-name-path", "highway-name-minor", "highway-name-major",
-        "roadname_minor", "roadname_sec", "roadname_pri", "roadname_major"
+        "roadname_minor", "roadname_sec", "roadname_pri", "roadname_major",
+        // 다른 스타일 변형 대비 방어적 ID
+        "road_label", "road_name", "transportation_name", "highway_name_major", "highway_name_minor"
     )
     private val WATER_LABEL_LAYERS = listOf(
         "waterway_line_label", "water_name_point_label", "water_name_line_label",

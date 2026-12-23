@@ -112,13 +112,19 @@ object ManeuverFormatter {
         ManeuverKind.UNKNOWN -> "계속 진행"
     }
 
+    /** v1.2.3: 가는 선 아이콘 대신 Gen5W/티맵 순정 내비 스타일의 굵은 솔리드 화살표 아이콘. */
     @DrawableRes
     fun iconFor(kind: ManeuverKind): Int = when (kind) {
-        ManeuverKind.LEFT, ManeuverKind.SLIGHT_LEFT, ManeuverKind.SHARP_LEFT, ManeuverKind.UTURN -> R.drawable.ic_turn_left
-        ManeuverKind.RIGHT, ManeuverKind.SLIGHT_RIGHT, ManeuverKind.SHARP_RIGHT -> R.drawable.ic_turn_right
-        ManeuverKind.ROUNDABOUT -> R.drawable.ic_roundabout
-        ManeuverKind.ARRIVE -> R.drawable.ic_arrive
-        ManeuverKind.MERGE, ManeuverKind.RAMP, ManeuverKind.FORK -> R.drawable.ic_navigation
-        else -> R.drawable.ic_straight
+        ManeuverKind.LEFT -> R.drawable.ic_maneuver_left
+        ManeuverKind.SLIGHT_LEFT -> R.drawable.ic_maneuver_slight_left
+        ManeuverKind.SHARP_LEFT -> R.drawable.ic_maneuver_sharp_left
+        ManeuverKind.RIGHT -> R.drawable.ic_maneuver_right
+        ManeuverKind.SLIGHT_RIGHT -> R.drawable.ic_maneuver_slight_right
+        ManeuverKind.SHARP_RIGHT -> R.drawable.ic_maneuver_sharp_right
+        ManeuverKind.UTURN -> R.drawable.ic_maneuver_uturn
+        ManeuverKind.ROUNDABOUT -> R.drawable.ic_maneuver_roundabout
+        ManeuverKind.ARRIVE -> R.drawable.ic_maneuver_arrive
+        ManeuverKind.MERGE, ManeuverKind.RAMP, ManeuverKind.FORK -> R.drawable.ic_maneuver_fork
+        else -> R.drawable.ic_maneuver_straight
     }
 }

@@ -1,6 +1,6 @@
 # ARIA NAV — API·권한·오프라인·AI 확장 참고 문서
 
-이 문서는 `com.example.arianav` 1.2.0 구현에서 실제로 호출하는 공개 API, 필요한 권한, 오프라인 지도 동작 범위, v1.2.0 내비게이션 전용 지도 스타일·안전 알림(과속 단속/어린이 보호구역/제한속도), 그리고 향후 AI API를 붙이는 방법을 정리합니다. 2026-12-23 기준으로 이 환경에서 curl HTTP 200을 확인한 URL도 함께 표시했습니다.
+이 문서는 `com.example.arianav` 1.2.3 구현에서 실제로 호출하는 공개 API, 필요한 권한, 오프라인 지도 동작 범위, v1.2.0 내비게이션 전용 지도 스타일·안전 알림(과속 단속/어린이 보호구역/제한속도), v1.2.3 한국형 길찾기 API(카카오모빌리티/TMAP)·오피넷 유가·고속도로 모드·홈 날씨, 그리고 향후 AI API를 붙이는 방법을 정리합니다. 2026-12-23 기준으로 이 환경에서 curl로 확인한 URL도 함께 표시했습니다.
 
 ## 1. 지도 스타일 (MapLibre GL Android 11.8.0)
 
@@ -244,3 +244,61 @@ java.lang.IllegalStateException: Cannot change whether this adapter has stable I
 - `SettingsActivity.onCreate()`를 단계별 `try/catch(Throwable)`로 격리합니다: 레이아웃 인플레이션 실패 → `recordStartupError` + 토스트 + `finish()`; 저장소/LLM 초기화 실패 → 동일; 창 설정·LLM 스피너·값 표시·리스너·권한 요약·상시 듣기 상태·즐겨찾기·최근 검색·버전 표시는 `safeSetup(label)`로 감싸 한 단계가 실패해도 나머지 화면이 계속 동작합니다.
 - 메인 화면의 설정 버튼(`btnSettings`)은 `openSettingsSafely()`로 `try/catch` 후 실패 시 `AriaApplication.recordStartupError` + 토스트로 처리합니다.
 - 새 설정 토글: `switchNavStyle`(내비게이션 전용 지도 스타일, 기본 ON), `switchSafetyAlerts`(과속 단속·어린이 보호구역 알림, 기본 ON). 기존 `switchNight`는 “주간 밝은 지도 테마”(기본 OFF = 다크 3D 내비 지도)로 의미가 바뀌어 `prefs.nightMode = !checked`로 저장됩니다.
+
+
+## 11. v1.2.3 한국형 실시간 길찾기 API (선택) — `KoreanRouteRepository.kt`
+
+설정(`SettingsActivity`)의 **실시간 길찾기 API (선택)** 에서 제공자를 고르고 키를 입력합니다. 키는 `ApiKeyCipher`(Android Keystore AES-256-GCM)로 암호화해 앱 전용 SharedPreferences에만 저장하며 소스·리소스·BuildConfig·gradle.properties·로그에 남기지 않습니다.
+
+| 제공자 | 요청 | 응답 파싱 |
+|---|---|---|
+| 무료 기본 (OSRM) | `GET https://router.project-osrm.org/route/v1/driving/{lon},{lat};{lon},{lat}?overview=full&geometries=geojson&steps=true&alternatives=true` (실패 시 `https://routing.openstreetmap.de/routed-car/...`) | 최대 3개 대안, 폴리라인 + `legs[].steps[]`. 소요 시간은 도심 현실 보정 ×1.18. 통행료 미제공 → `tollWon = null` → 카드에 `통행료 정보 없음` |
+| 카카오모빌리티 | `GET https://apis-navi.kakaomobility.com/v1/directions?origin={lon},{lat}&destination={lon},{lat}&priority=RECOMMEND&alternatives=true&summary=true` + `priority=DISTANCE` + `priority=RECOMMEND&avoid=toll` (Header `Authorization: KakaoAK {key}`) | `routes[].summary.{distance,duration,fare.toll}`, `sections[].roads[].vertexes`(x,y 쌍) → 폴리라인, `sections[].guides[]`(guidance/name/type/x/y/distance/duration) → 단계. `summary.fare.toll`을 실제 통행료로 사용 |
+| TMAP | `POST https://apis.openapi.sk.com/tmap/routes?version=1` (Header `appKey: {key}`, `Content-Type: application/json`) body `{startX,startY,endX,endY,reqCoordType:"WGS84GEO",resCoordType:"WGS84GEO",searchOption:"0|12|2|1",trafficInfo:"Y"}` | GeoJSON `features`: `LineString` 좌표 → 폴리라인, `Point` 의 `properties.{description,roadName,distance,time}` → 단계, 첫 Point의 `totalDistance/totalTime/totalFare` → 거리/시간/통행료(`totalFare`) |
+
+- `searchOption`: 0=교통최적+추천, 1=무료 우선, 2=최단거리, 12=고속도로 우선 (앱은 0/12/2/1을 각각 카드 1~4에 매핑).
+- 카드 종류는 항상 4장입니다: `아리아추천 (AI)` · `고속도로 우선` · `최단거리` · `무료도로`. 응답에서 빠진 종류만 OSRM 경로로 채우고, 각 카드에 자기 출처(`카카오`/`TMAP`/`OSRM`)를 적습니다.
+- 키가 없거나 HTTP 오류/타임아웃이면 `RouteRepository`(OSRM)로 자동 폴백하고 미리보기 카드 아래에 이유를 안내합니다(예: `카카오 API 호출 실패(HTTP 401) — 무료 OSRM으로 대체했습니다.` / `TMAP API 키가 설정되지 않아 무료 OSRM 경로를 표시합니다.`).
+- **curl 확인(2026-12-23)**: 공개 OSRM 2곳 모두 `exclude=motorway,toll`, `exclude=motorway`, `exclude=toll` 파라미터를 `{"code":"InvalidValue","message":"Exclude flag combination is not supported."}`로 거부합니다. 앱은 무료도로용 exclude 요청을 한 번만 시도해 즉시 포기하고, 기본 대안 경로들로 4장 카드를 채웁니다. 같은 날 서울시청→기흥동탄IC 조회에서 두 OSRM 서버 모두 대안 2개(약 61.7km/58.8km)를 반환했습니다. 대안이 1개뿐이면 일부 카드가 같은 경로를 가리킬 수 있으며, 통행료는 항상 `통행료 정보 없음`으로 표시합니다.
+- **미검증**: 카카오모빌리티·TMAP 실제 키 호출, 응답 JSON 실물 파싱, 통행료 값의 정확성. 공개 문서 기준으로 구현했고 실패 시 OSRM 폴백 경로는 코드로 확인했습니다.
+
+## 12. v1.2.3 오피넷(Opinet) 실시간 주유소 유가 — `FuelPriceRepository.kt`
+
+- 설정 → **주유소 실시간 유가 (오피넷 API, 선택)** 에서 인증키를 입력·저장·삭제합니다(Keystore 암호화).
+- 요청: `GET https://www.opinet.co.kr/api/aroundAll.do?code={key}&x={KATEC X}&y={KATEC Y}&radius=3000&prodcd=B027&sort=2&out=json` (휘발유)와 `prodcd=D047` (경유)를 각각 호출해 `RESULT.OIL[]`의 `UNI_ID·OS_NM·PRICE·DISTANCE·POLL_DIV_CD`를 `UNI_ID` 기준으로 합칩니다. `sort=2`는 거리순, 반경 최대 5000m입니다.
+- **WGS84 → KATEC(TM128) 변환**(`KatecConverter`): Bessel 1841, 위도원점 38°N, 경도원점 128°E, k0=0.9999, False Easting 400000, False Northing 600000, towgs84 `-115.80, 474.99, 674.11, 1.16, -2.31, -1.63, 6.43`. 구현 검증: WGS84 `(123.833463561418, 37.4156067393756)` → KATEC `(31300, 542990)`로 공개 변환 예제와 일치. 서울시청(37.566535, 126.978275) → 약 `(309934, 552077)`.
+- 주유소 검색(`NearbyCategory.FUEL`) 결과 중 OSM 주유소 이름과 오피넷 상호(`OS_NM`)가 정규화 기준(공백·`(주)`·`㈜`·`주유소`·`셀프/self`·기호 제거)으로 일치할 때 카드에 `휘발유 1,685원 · 경유 1,590원`처럼 표시합니다(가격은 `PRICE` 정수, 300~5000원 범위만 유효).
+- 키가 없으면 상태 문구에 `오피넷 API 키를 설정에 입력하면 실시간 유가가 표시됩니다`라고 안내하고 가격은 표시하지 않습니다. 조회 실패 시에도 가짜 숫자 없이 실패 문구만 표시합니다.
+- **미검증**: 실제 오피넷 인증키로 응답 JSON 실물(필드명 대소문자 포함) 확인. 공식 문서의 JSON 응답은 `RESULT.OIL` 배열로 안내되어 있으며 앱은 `RESULT`/`result`, `OIL`/`oil`을 모두 방어적으로 읽습니다. 오피넷 무료 키는 일일 호출 한도가 있습니다.
+
+## 13. v1.2.3 고속도로 모드 타임라인 (IC/JC/휴게소) — `HighwayRepository.kt`
+
+- HUD의 `고속 모드` 버튼으로 회전 안내 카드와 전환합니다. `휴게소만 보기` 필터가 있습니다.
+- Overpass 쿼리(경로 bbox를 0.008° 확장):
+  `[out:json][timeout:22];(node["highway"="motorway_junction"](bbox);node["highway"="services"](bbox);way["highway"="services"](bbox););out center tags 180;`
+- 미러 순서: `https://maps.mail.ru/osm/tools/overpass/api/interpreter` → `https://overpass-api.de/api/interpreter` → `https://overpass.kumi.systems/api/interpreter` → `https://overpass.private.coffee/api/interpreter` (POST `data=…`, connect 8초/read 16초).
+- 분류: 이름에 `JC`/`분기`가 있으면 **JC**(보라), 그 외 `motorway_junction`은 **IC**(초록), `highway=services`는 **휴게소**(주황). 이름 우선순위 `name:ko` → `name`, 이름이 없으면 `ref`로 `IC n`/`JC n`.
+- 경로 폴리라인까지 거리 1200m 이내 & 경로 진행거리 0~총거리(+50m)만 유지, 출발점 기준 거리순 최대 60개.
+- 타임라인에는 현재 진행거리보다 앞선 항목 최대 8개를 표시하며 남은 거리(`2.6 km` / `850 m`)를 함께 보여 줍니다. 모의주행(`SimulationEngine`)·실제주행(`handleRealLocation`) 진행에 따라 지나간 항목은 자동으로 빠지고 남은 거리가 갱신됩니다.
+- 모든 미러가 실패하면 `RouteOption.steps`에서 도로명에 `고속도로`가 포함된 구간의 진입/진출 전환 지점을 IC 항목(`○○고속도로 진입/진출`)으로 대체 생성합니다. 그것도 없으면 "불러오지 못했거나 없습니다"를 표시합니다.
+- **미검증**: Overpass 실호출 결과(과부하 가능), 실제 고속도로에서 IC/JC/휴게소 이름·위치 정확도.
+
+## 14. v1.2.3 홈 화면 날씨 · 번들 폰트 · 지도 스타일 변경
+
+- **날씨(Open-Meteo, 키 없음)**: `GET https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone=auto` → `current_weather.{temperature,weathercode,windspeed}`. WMO 코드를 한국어(`맑음/대체로 맑음/구름 조금/흐림/안개/이슬비/비/눈/뇌우`)와 이모지로 매핑합니다. 조회 위치: 현재 위치 → 마지막 저장 위치 → 기본 화성시청(37.19909, 126.83097). 실패 시 `--°C`, 10분 캐시. 이 환경에서 화성시 좌표로 curl HTTP 200 및 `current_weather` 응답을 확인했습니다.
+- **홈 전환**: `homeOverlay`는 MapActivity 위 뷰 레이어이며, 홈이 보일 때 `mapContainer`만 INVISIBLE로 바꿔 MapView를 재생성하지 않습니다. 홈이 보일 때만 1초 시계 티커와 `WaveGlowView`(30fps, 화면 숨김/분리 시 정지)가 동작합니다.
+- **번들 폰트**: `app/src/main/res/font/pretendard_bold.ttf`(Pretendard Bold, Copyright © 2021 Orioncactus, SIL Open Font License 1.1 — https://github.com/orioncactus/pretendard), `app/src/main/res/font/paperlogy_extrabold.ttf`(Paperlogy 8 ExtraBold, SIL Open Font License 1.1 — https://freesentation.blog/paperlogyfont). 원본 파일은 로컬 `assets/fonts/`의 라이선스 검증본을 그대로 복사했습니다(내용 변조 없음). 테마 `android:fontFamily`/`fontFamily`=`@font/pretendard_bold`, 핵심 HUD 숫자에는 `@font/paperlogy_extrabold` + `fontFeatureSettings="tnum"`.
+- **지도 스타일 v1.2.3**: 다크 배경 `#0B1220`, 고속도로 `#F59E0B` + 케이싱 `#FFE2A8`(줌 8/12/15/18 두께 3.0/6.2/10.5/16.5, 케이싱 5.4/10.2/16.5/23.5), 모터웨이 램프 `#FBBF24`, 국도·간선 `#CBD5E1` + `#FFFFFF` 케이싱(2.4/4.8/8.2/13), 보조간선 `#475569` + `#94A3B8`(1.7/3.4/5.8/9), 이면도로 `#334155` + `#64748B`(1.0/1.9/3.2/5). 주간은 고속도로 `#F97316`/`#B45309`, 간선 `#FFD54F`/`#A88B2E`, 보조 `#FFFFFF`/`#B8C4D4`, 이면 `#FFFFFF`/`#CBD5E1`로 같은 두께를 사용합니다.
+- **도로명 라벨 숨김(기본)**: `ROAD_LABEL_LAYERS`(`highway-name-path/minor/major`, `roadname_minor/sec/pri/major`, 방어적 `road_label`, `road_name`, `transportation_name`, `highway_name_major/minor`)에 `visibility(Property.NONE)`을 적용합니다. 설정 `지도 위 도로명 표시`(기본 OFF, `prefs.showRoadLabels`)를 켜면 `visibility(VISIBLE)` + `textSize(13)` + `textHaloWidth(2.0)` + halo `#0B1220`(주간 `#FFFFFF`)이 적용됩니다. 고속도로 번호 방패(`highway-shield-*`, `road_shield_us`)와 지명(`PLACE_LABEL_LAYERS`)은 건드리지 않습니다.
+- **경로 방향 셰브론**: `SymbolLayer("aria-route-arrow-layer", "aria-route-source")` — `symbolPlacement("line")`, `symbolSpacing(86f)`, `iconImage("aria-route-arrow")`(ic_route_chevron 비트맵, 오른쪽(+x) 방향), `iconRotationAlignment("map")`, `iconOpacity(0.88f)`, `iconAllowOverlap(true)`, `iconIgnorePlacement(true)`, 줌 보간 `iconSize` 11→0.6 / 14→0.78 / 17→0.95 / 19→1.05. 이미지·레이어 등록은 모두 `try/catch(Throwable)`.
+- **미검증**: 실기기에서의 경로 셰브론 방향/성능, 홈 화면 작은 화면 배치, 번들 폰트 렌더링.
+
+## 15. v1.2.3 설정 키 (AppPreferences)
+
+| 키 | 기본값 | 설명 |
+|---|---|---|
+| `home_on_start` | `true` | 앱 시작 시 Gen5W 홈 화면을 먼저 표시 |
+| `show_road_labels` | `false` | 지도 위 도로명 글씨 라벨 표시 |
+| `route_provider` | `osrm` | `osrm` / `kakao` / `tmap` |
+| `route_api_key_enc` | 없음 | 카카오 REST API 키 또는 TMAP AppKey (Keystore AES-256-GCM 암호문) |
+| `opinet_api_key_enc` | 없음 | 오피넷 인증키 (Keystore AES-256-GCM 암호문) |

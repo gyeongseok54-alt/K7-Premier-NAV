@@ -10,7 +10,9 @@
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="android:colorBackground">@color/surface_soft</item>
         <item name="android:windowBackground">@color/surface_soft</item>
-        <item name="android:fontFamily">sans-serif</item>
+        <!-- v1.2.3: 차량 순정 내비 감성의 번들 폰트(Pretendard Bold, SIL OFL 1.1)를 전 화면 기본 글꼴로 사용 -->
+        <item name="android:fontFamily">@font/pretendard_bold</item>
+        <item name="fontFamily">@font/pretendard_bold</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
@@ -21,7 +23,13 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">@font/pretendard_bold</item>
+    </style>
+
+    <!-- v1.2.3: HUD 숫자용 고대비 볼드 폰트 (Paperlogy 8 ExtraBold, SIL OFL 1.1) + 자리수 고정 -->
+    <style name="HudNumber">
+        <item name="android:fontFamily">@font/paperlogy_extrabold</item>
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
 
     <style name="TextLabel">

@@ -232,6 +232,11 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_SAFETY_ALERTS, true)
         set(value) = prefs.edit().putBoolean(KEY_SAFETY_ALERTS, value).apply()
 
+    /** v1.2.3: 지도 위 도로명 글씨 라벨 표시 (기본 OFF). 도로명은 하단 알약·회전 안내 카드에 계속 표시됩니다. */
+    var showRoadLabels: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ROAD_LABELS, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_ROAD_LABELS, value).apply()
+
     var mapZoom: Int
         get() = prefs.getInt(KEY_MAP_ZOOM, 15).coerceIn(10, 19)
         set(value) = prefs.edit().putInt(KEY_MAP_ZOOM, value.coerceIn(10, 19)).apply()
@@ -309,6 +314,52 @@ class AppPreferences(context: Context) {
 
     fun clearLlmApiKey() = prefs.edit().remove(KEY_LLM_API_KEY_ENC).apply()
 
+    // --- v1.2.3: Gen5W 스타일 홈 화면 -----------------------------------------
+    /** true면 앱을 새로 열 때 지도 대신 Gen5W 스타일 홈 화면을 먼저 보여 줍니다. */
+    var homeOnStart: Boolean
+        get() = prefs.getBoolean(KEY_HOME_ON_START, true)
+        set(value) = prefs.edit().putBoolean(KEY_HOME_ON_START, value).apply()
+
+    // --- v1.2.3: 실시간 길찾기 API (선택) ------------------------------------
+    /** "osrm" | "kakao" | "tmap" */
+    var routeProvider: String
+        get() = prefs.getString(KEY_ROUTE_PROVIDER, "osrm") ?: "osrm"
+        set(value) = prefs.edit().putString(KEY_ROUTE_PROVIDER, value.trim().lowercase()).apply()
+
+    /** 카카오모빌리티 REST API 키 또는 TMAP AppKey. Keystore AES-256-GCM 암호문으로만 저장. */
+    var routeApiKey: String
+        get() = ApiKeyCipher.decrypt(prefs.getString(KEY_ROUTE_API_KEY_ENC, "") ?: "").orEmpty()
+        set(value) {
+            val trimmed = value.trim()
+            if (trimmed.isEmpty()) {
+                prefs.edit().remove(KEY_ROUTE_API_KEY_ENC).apply()
+                return
+            }
+            val encrypted = ApiKeyCipher.encrypt(trimmed)
+            if (encrypted != null) prefs.edit().putString(KEY_ROUTE_API_KEY_ENC, encrypted).apply()
+        }
+
+    val hasRouteApiKey: Boolean get() = routeApiKey.isNotBlank()
+
+    fun clearRouteApiKey() = prefs.edit().remove(KEY_ROUTE_API_KEY_ENC).apply()
+
+    // --- v1.2.3: 오피넷 실시간 주유소 유가 API (선택) -------------------------
+    var opinetApiKey: String
+        get() = ApiKeyCipher.decrypt(prefs.getString(KEY_OPINET_API_KEY_ENC, "") ?: "").orEmpty()
+        set(value) {
+            val trimmed = value.trim()
+            if (trimmed.isEmpty()) {
+                prefs.edit().remove(KEY_OPINET_API_KEY_ENC).apply()
+                return
+            }
+            val encrypted = ApiKeyCipher.encrypt(trimmed)
+            if (encrypted != null) prefs.edit().putString(KEY_OPINET_API_KEY_ENC, encrypted).apply()
+        }
+
+    val hasOpinetApiKey: Boolean get() = opinetApiKey.isNotBlank()
+
+    fun clearOpinetApiKey() = prefs.edit().remove(KEY_OPINET_API_KEY_ENC).apply()
+
     companion object {
         private const val PREFS_NAME = "aria_nav_prefs"
         private const val KEY_HOME = "home_place"
@@ -322,6 +373,7 @@ class AppPreferences(context: Context) {
         private const val KEY_NIGHT_MODE = "night_mode"
         private const val KEY_NAV_MAP_STYLE = "nav_map_style"
         private const val KEY_SAFETY_ALERTS = "safety_alerts"
+        private const val KEY_SHOW_ROAD_LABELS = "show_road_labels"
         private const val KEY_MAP_ZOOM = "map_zoom"
         private const val KEY_DRIVING_MODE = "driving_mode"
         private const val KEY_LAST_LAT = "last_lat"
@@ -332,6 +384,10 @@ class AppPreferences(context: Context) {
         private const val KEY_LLM_MODEL = "llm_model"
         private const val KEY_LLM_API_KEY_ENC = "llm_api_key_enc"
         private const val KEY_LLM_FALLBACK = "llm_fallback_to_local"
+        private const val KEY_HOME_ON_START = "home_on_start"
+        private const val KEY_ROUTE_PROVIDER = "route_provider"
+        private const val KEY_ROUTE_API_KEY_ENC = "route_api_key_enc"
+        private const val KEY_OPINET_API_KEY_ENC = "opinet_api_key_enc"
         const val MAX_RECENTS = 30
         const val MAX_FAVORITES = 50
     }

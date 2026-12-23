@@ -49,6 +49,12 @@ class SearchAdapter(
         fun bind(place: Place) {
             b.resultName.text = place.name
             b.resultAddress.text = place.address.ifBlank { "주소 정보 없음" }
+            if (place.extra.isNotBlank()) {
+                b.resultExtra.text = place.extra
+                b.resultExtra.visibility = android.view.View.VISIBLE
+            } else {
+                b.resultExtra.visibility = android.view.View.GONE
+            }
             b.resultIcon.setImageResource(iconProvider(place))
             val center = centerProvider()
             if (center != null) {

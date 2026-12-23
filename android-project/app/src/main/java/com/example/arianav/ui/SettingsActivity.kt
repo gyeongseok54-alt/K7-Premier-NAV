@@ -27,6 +27,7 @@ import com.example.arianav.AriaApplication
 import com.example.arianav.BuildConfig
 import com.example.arianav.R
 import com.example.arianav.data.AppPreferences
+import com.example.arianav.data.RouteProvider
 import com.example.arianav.data.SavedPlace
 import com.example.arianav.databinding.ActivitySettingsBinding
 import com.example.arianav.service.AriaWakeService
@@ -45,6 +46,7 @@ class SettingsActivity : AppCompatActivity() {
     private var pendingWakeEnable = false
     private var llmTestJob: Job? = null
     private var lastSpinnerProviderId: String = ""
+    private var lastRouteProviderId: String = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -91,6 +93,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         safeSetup("창 설정") { setupWindow() }
         safeSetup("LLM 제공자 목록") { setupLlmSpinner() }
+        safeSetup("길찾기 제공자 목록") { setupRouteSpinner() }
         safeSetup("화면 값 표시") { bindValues() }
         safeSetup("리스너 연결") { setupListeners() }
         safeSetup("권한 요약") { updatePermissionSummary() }
@@ -153,10 +156,95 @@ class SettingsActivity : AppCompatActivity() {
         b.switchNight.isChecked = !prefs.nightMode
         b.switchNavStyle.isChecked = prefs.navMapStyle
         b.switchSafetyAlerts.isChecked = prefs.safetyAlerts
+        b.switchHomeOnStart.isChecked = prefs.homeOnStart
+        b.switchRoadLabels.isChecked = prefs.showRoadLabels
         b.seekMapZoom.progress = (prefs.mapZoom - 10).coerceIn(0, 9)
         b.mapZoomValue.text = "${prefs.mapZoom}단계"
         bindLlmValues()
+        bindRouteValues()
+        bindOpinetValues()
         updatingUi = false
+    }
+
+    // --- v1.2.3: 실시간 길찾기 API / 오피넷 유가 설정 --------------------------
+
+    private fun setupRouteSpinner() {
+        updatingUi = true
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, RouteProvider.entries.map { it.label })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        b.spinnerRouteProvider.adapter = adapter
+        updatingUi = false
+    }
+
+    private fun bindRouteValues() {
+        val provider = RouteProvider.fromId(prefs.routeProvider)
+        lastRouteProviderId = provider.id
+        b.spinnerRouteProvider.setSelection(RouteProvider.entries.indexOf(provider).coerceAtLeast(0))
+        b.editRouteApiKey.setText("")
+        updateRouteKeyStatus()
+    }
+
+    private fun updateRouteKeyStatus() {
+        val hasKey = try {
+            prefs.hasRouteApiKey
+        } catch (_: Throwable) {
+            false
+        }
+        b.routeKeyStatusText.text = if (hasKey) "API 키: 저장됨 (기기에 암호화 보관, 화면에 표시하지 않음)" else "API 키: 없음"
+    }
+
+    private fun setRouteStatus(text: String, isError: Boolean) {
+        b.routeStatusText.text = text
+        b.routeStatusText.setTextColor(
+            ContextCompat.getColor(this, if (isError) R.color.red_500 else R.color.text_secondary)
+        )
+    }
+
+    private fun saveRouteSettings(showToast: Boolean) {
+        val provider = RouteProvider.entries.getOrElse(b.spinnerRouteProvider.selectedItemPosition) { RouteProvider.OSRM }
+        val keyInput = b.editRouteApiKey.text?.toString()?.trim().orEmpty()
+        prefs.routeProvider = provider.id
+        if (keyInput.isNotEmpty()) {
+            prefs.routeApiKey = keyInput
+            b.editRouteApiKey.setText("")
+        }
+        updateRouteKeyStatus()
+        when {
+            provider == RouteProvider.OSRM -> setRouteStatus(
+                "무료 기본(OSRM)으로 저장했습니다. 키 없이 동작하며 통행료는 '통행료 정보 없음'으로 표시됩니다.",
+                isError = false
+            )
+            !prefs.hasRouteApiKey -> setRouteStatus(
+                "${provider.label}을 선택했지만 API 키가 없습니다. 키를 입력해 저장해야 실시간 경로가 동작하며, 키가 없으면 OSRM으로 자동 폴백합니다.",
+                isError = true
+            )
+            else -> setRouteStatus(
+                "${provider.label} 설정을 저장했습니다. 경로를 검색하면 실제 통행료와 함께 표시되며, 호출 실패 시 OSRM으로 자동 폴백합니다.",
+                isError = false
+            )
+        }
+        if (showToast) Toast.makeText(this, "길찾기 API 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun bindOpinetValues() {
+        b.editOpinetApiKey.setText("")
+        updateOpinetKeyStatus()
+    }
+
+    private fun updateOpinetKeyStatus() {
+        val hasKey = try {
+            prefs.hasOpinetApiKey
+        } catch (_: Throwable) {
+            false
+        }
+        b.opinetKeyStatusText.text = if (hasKey) "API 키: 저장됨 (기기에 암호화 보관, 화면에 표시하지 않음)" else "API 키: 없음"
+    }
+
+    private fun setOpinetStatus(text: String, isError: Boolean) {
+        b.opinetStatusText.text = text
+        b.opinetStatusText.setTextColor(
+            ContextCompat.getColor(this, if (isError) R.color.red_500 else R.color.text_secondary)
+        )
     }
 
     private fun setupLlmSpinner() {
@@ -308,6 +396,61 @@ class SettingsActivity : AppCompatActivity() {
         b.switchSafetyAlerts.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             prefs.safetyAlerts = checked
+        }
+
+        b.switchHomeOnStart.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.homeOnStart = checked
+        }
+
+        b.switchRoadLabels.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            prefs.showRoadLabels = checked
+        }
+
+        // --- v1.2.3: 실시간 길찾기 API ---
+        b.spinnerRouteProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingUi) return
+                val provider = RouteProvider.entries.getOrElse(position) { RouteProvider.OSRM }
+                if (provider.id == lastRouteProviderId) return
+                lastRouteProviderId = provider.id
+                prefs.routeProvider = provider.id
+                setRouteStatus("제공자를 ${provider.label}(으)로 선택했습니다. '저장'을 눌러 키를 저장하세요.", isError = false)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        b.btnRouteSave.setOnClickListener { saveRouteSettings(showToast = true) }
+        b.btnRouteDeleteKey.setOnClickListener {
+            prefs.clearRouteApiKey()
+            b.editRouteApiKey.setText("")
+            updateRouteKeyStatus()
+            setRouteStatus("저장된 길찾기 API 키를 삭제했습니다. 이제 무료 OSRM 경로만 사용합니다.", isError = false)
+            Toast.makeText(this, "길찾기 API 키를 삭제했습니다.", Toast.LENGTH_SHORT).show()
+        }
+
+        // --- v1.2.3: 오피넷 유가 API ---
+        b.btnOpinetSave.setOnClickListener {
+            val keyInput = b.editOpinetApiKey.text?.toString()?.trim().orEmpty()
+            if (keyInput.isNotEmpty()) {
+                prefs.opinetApiKey = keyInput
+                b.editOpinetApiKey.setText("")
+            }
+            updateOpinetKeyStatus()
+            if (prefs.hasOpinetApiKey) {
+                setOpinetStatus("오피넷 API 키를 저장했습니다. 주유소를 검색하면 주변 주유소의 실제 휘발유·경유 가격이 표시됩니다.", isError = false)
+            } else {
+                setOpinetStatus("키가 없습니다. 주유소 검색 결과에는 '오피넷 API 키를 설정에 입력하면 실시간 유가가 표시됩니다'라고 안내합니다.", isError = true)
+            }
+            Toast.makeText(this, "오피넷 유가 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
+        }
+        b.btnOpinetDeleteKey.setOnClickListener {
+            prefs.clearOpinetApiKey()
+            b.editOpinetApiKey.setText("")
+            updateOpinetKeyStatus()
+            setOpinetStatus("저장된 오피넷 키를 삭제했습니다. 이제 유가 없이 주유소 위치만 표시합니다.", isError = false)
+            Toast.makeText(this, "오피넷 키를 삭제했습니다.", Toast.LENGTH_SHORT).show()
         }
 
         b.seekMapZoom.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {

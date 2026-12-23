@@ -29,6 +29,21 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <!-- v1.2.3: Gen5W 스타일 홈 화면 열기 -->
+            <ImageView
+                android:id="@+id/btnOpenHome"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_circle_dark"
+                android:clickable="true"
+                android:contentDescription="홈 화면"
+                android:elevation="4dp"
+                android:focusable="true"
+                android:padding="12dp"
+                android:src="@drawable/ic_home"
+                app:tint="@color/white" />
+
             <LinearLayout
                 android:id="@+id/searchBarCard"
                 android:layout_width="0dp"
@@ -310,11 +325,12 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="@font/paperlogy_extrabold"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:text="오후 8:45"
             android:textColor="@color/white"
-            android:textSize="19sp"
-            android:textStyle="bold" />
+            android:textSize="19sp" />
 
         <ImageView
             android:layout_width="18dp"
@@ -468,10 +484,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:fontFamily="@font/paperlogy_extrabold"
+                            android:fontFeatureSettings="tnum"
                             android:text="—"
                             android:textColor="@color/white"
-                            android:textSize="32sp"
-                            android:textStyle="bold" />
+                            android:textSize="34sp" />
 
                         <TextView
                             android:id="@+id/guidanceMode"
@@ -552,6 +569,95 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- v1.2.3: 고속 모드 전환 버튼 + IC/JC/휴게소 타임라인 패널 -->
+        <TextView
+            android:id="@+id/btnHighwayToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_filter_chip"
+            android:clickable="true"
+            android:elevation="6dp"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="7dp"
+            android:text="고속 모드"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/highwayPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_hud_card"
+            android:elevation="10dp"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="고속도로 모드"
+                    android:textColor="@color/white"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnHighwayFilter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_filter_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="5dp"
+                    android:text="휴게소만 보기"
+                    android:textColor="@color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="남은 IC · JC · 휴게소"
+                android:textColor="#B8C7D8"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/highwayListContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/highwayEmptyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="2dp"
+                android:text="경로 주변 IC/휴게소 정보를 불러오는 중…"
+                android:textColor="#B8C7D8"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <!-- 카드 2: 도착 예정 · 남은 시간/거리 (+ 모의주행 컨트롤) -->
         <LinearLayout
             android:id="@+id/tripCard"
@@ -629,10 +735,11 @@
                         android:id="@+id/navEtaText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:fontFamily="@font/paperlogy_extrabold"
+                        android:fontFeatureSettings="tnum"
                         android:text="—"
                         android:textColor="@color/white"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textSize="21sp" />
                 </LinearLayout>
 
                 <View
@@ -652,16 +759,18 @@
                         android:id="@+id/navTimeText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:fontFamily="@font/paperlogy_extrabold"
+                        android:fontFeatureSettings="tnum"
                         android:text="—"
                         android:textColor="@color/white"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textSize="21sp" />
 
                     <TextView
                         android:id="@+id/navRemainingText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
                         android:maxLines="1"
                         android:text="—"
                         android:textColor="#D7DEEA"
@@ -798,11 +907,12 @@
                     android:id="@+id/speedLimitText"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:fontFamily="@font/paperlogy_extrabold"
+                    android:fontFeatureSettings="tnum"
                     android:gravity="center"
                     android:text="--"
                     android:textColor="#111111"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textSize="17sp" />
             </FrameLayout>
 
             <TextView
@@ -810,10 +920,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
+                android:fontFamily="@font/paperlogy_extrabold"
+                android:fontFeatureSettings="tnum"
                 android:text="0"
                 android:textColor="@color/white"
-                android:textSize="38sp"
-                android:textStyle="bold" />
+                android:textSize="40sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -895,6 +1006,23 @@
                 android:textSize="19sp"
                 android:textStyle="bold" />
 
+            <!-- v1.2.3: 경로 출처 배지 (카카오 / TMAP / OSRM) -->
+            <TextView
+                android:id="@+id/previewSourceBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_source_badge"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="OSRM"
+                android:textColor="@color/start_blue"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <ImageView
                 android:id="@+id/btnClosePreview"
                 android:layout_width="36dp"
@@ -937,6 +1065,18 @@
             android:text="첫 안내: —"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
+
+        <!-- v1.2.3: API 폴백 등 투명 안내 문구 -->
+        <TextView
+            android:id="@+id/previewNoticeText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="#B45309"
+            android:textSize="11sp"
+            android:visibility="gone" />
 
         <HorizontalScrollView
             android:layout_width="match_parent"
@@ -1450,5 +1590,442 @@
             android:textColor="@color/text_muted"
             android:textSize="10sp" />
     </LinearLayout>
+
+
+    <!-- v1.2.3: 기아 Gen5W 스타일 다크 네이비-바이올렛 홈 화면 (지도 뷰 위 전환 레이어, MapView 재생성 없음) -->
+    <FrameLayout
+        android:id="@+id/homeOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_home_gradient"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/homeContent"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/btnHomeClose"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="지도 화면으로"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_home"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:letterSpacing="0.1"
+                    android:text="ARIA NAV"
+                    android:textColor="#D9E2FF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/homeWeatherText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_home_pill"
+                    android:fontFeatureSettings="tnum"
+                    android:paddingStart="14dp"
+                    android:paddingTop="7dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="7dp"
+                    android:text="날씨 불러오는 중…"
+                    android:textColor="@color/white"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/homeClockText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/paperlogy_extrabold"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.01"
+                    android:text="8:45 PM"
+                    android:textColor="@color/white"
+                    android:textSize="52sp" />
+
+                <TextView
+                    android:id="@+id/homeDateText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="12월 23일 (수)"
+                    android:textColor="#C7D2FE"
+                    android:textSize="19sp" />
+            </LinearLayout>
+
+            <com.example.arianav.ui.WaveGlowView
+                android:id="@+id/homeWave"
+                android:layout_width="match_parent"
+                android:layout_height="108dp"
+                android:layout_marginTop="2dp" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <!-- 타일 1행: 내비게이션(보라 글로우 강조) · 목적지 검색 · 즐겨찾기 · 최근 목적지 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/tileNavigation"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile_active"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_navigation"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="내비게이션"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#9A8CFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="10dp"
+                    android:layout_height="1dp" />
+
+                <LinearLayout
+                    android:id="@+id/tileSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_search"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="목적지 검색"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="10dp"
+                    android:layout_height="1dp" />
+
+                <LinearLayout
+                    android:id="@+id/tileFavorites"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_star"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="즐겨찾기"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="10dp"
+                    android:layout_height="1dp" />
+
+                <LinearLayout
+                    android:id="@+id/tileRecent"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_history"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="최근 목적지"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 타일 2행: 아리아 AI · 오프라인 지도 · 설정 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/tileAria"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_mic"
+                        app:tint="#7FB6FF" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="아리아 AI"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="10dp"
+                    android:layout_height="1dp" />
+
+                <LinearLayout
+                    android:id="@+id/tileOffline"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_layers"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="오프라인 지도"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="10dp"
+                    android:layout_height="1dp" />
+
+                <LinearLayout
+                    android:id="@+id/tileSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="122dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_home_tile"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_settings"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="설정"
+                        android:textColor="@color/white"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="›"
+                        android:textColor="#B8C7D8"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:text="ARIA NAV · Gen5W 홈 · 날씨 Open-Meteo · 지도 OpenStreetMap"
+                android:textColor="#7C89A8"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </FrameLayout>
 
 </FrameLayout>

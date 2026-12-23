@@ -38,9 +38,16 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.arianav.data.AppPreferences
+import com.example.arianav.data.FuelPriceRepository
+import com.example.arianav.data.HighwayItem
+import com.example.arianav.data.HighwayRepository
+import com.example.arianav.data.HighwayType
+import com.example.arianav.data.KoreanRouteRepository
 import com.example.arianav.data.NearbyCategory
 import com.example.arianav.data.Place
 import com.example.arianav.data.Pt
+import com.example.arianav.data.RouteFetchResult
+import com.example.arianav.data.RouteKind
 import com.example.arianav.data.RouteOption
 import com.example.arianav.data.RouteRepository
 import com.example.arianav.data.RouteStep
@@ -49,6 +56,8 @@ import com.example.arianav.data.SafetyRepository
 import com.example.arianav.data.SafetyType
 import com.example.arianav.data.SavedPlace
 import com.example.arianav.data.SearchRepository
+import com.example.arianav.data.WeatherNow
+import com.example.arianav.data.WeatherRepository
 import com.example.arianav.databinding.ActivityMainBinding
 import com.example.arianav.nav.SimulationEngine
 import com.example.arianav.nav.SimulationState
@@ -56,6 +65,7 @@ import com.example.arianav.service.AriaWakeService
 import com.example.arianav.service.NavLocation
 import com.example.arianav.service.NavigationBus
 import com.example.arianav.service.NavigationForegroundService
+import com.example.arianav.ui.OfflineMapActivity
 import com.example.arianav.ui.SearchAdapter
 import com.example.arianav.ui.SettingsActivity
 import com.example.arianav.util.ChosungMatcher
@@ -91,12 +101,21 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.lineBlur
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.symbolPlacement
+import org.maplibre.android.style.layers.PropertyFactory.symbolSpacing
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -107,7 +126,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: AppPreferences
     private val searchRepository = SearchRepository()
     private val routeRepository = RouteRepository()
+    private val koreanRouteRepository = KoreanRouteRepository(routeRepository)
     private val safetyRepository = SafetyRepository()
+    private val fuelPriceRepository = FuelPriceRepository()
+    private val highwayRepository = HighwayRepository()
+    private val weatherRepository = WeatherRepository()
+
+    // v1.2.3 state: route source/notice, Gen5W home overlay, highway mode
+    private var routeSource: String = "OSRM"
+    private var routeNotice: String? = null
+    private var roadLabelsPref: Boolean = false
+    private var homeVisible = false
+    private var homeClockJob: Job? = null
+    private var weatherJob: Job? = null
+    private var weatherCache: WeatherNow? = null
+    private var weatherCacheAt = 0L
+    private var weatherCacheLat = 0.0
+    private var weatherCacheLon = 0.0
+    private var highwayItems: List<HighwayItem> = emptyList()
+    private var highwayJob: Job? = null
+    private var highwayMode = false
+    private var highwayRestOnly = false
+    private var highwayCurrentAlong = 0.0
+    private var highwayLastRenderKey = ""
+    private var highwayLastRenderAt = 0L
+    private var highwayLoading = false
 
     private lateinit var speaker: GuidanceSpeaker
     private lateinit var aria: AriaAssistant
@@ -290,6 +333,7 @@ class MainActivity : AppCompatActivity() {
         styleIsNight = prefs.nightMode
         navStylePref = prefs.navMapStyle
         safetyAlertsPref = prefs.safetyAlerts
+        roadLabelsPref = prefs.showRoadLabels
         b.btn3D.text = if (is3D) "3D" else "2D"
 
         // Restore last known real location (never a fixed demo point).
@@ -301,6 +345,7 @@ class MainActivity : AppCompatActivity() {
         setupWindow()
         setupSearch()
         setupListeners()
+        setupHome()
         setupBackNavigation()
 
         speaker = GuidanceSpeaker(this, prefs)
@@ -326,6 +371,14 @@ class MainActivity : AppCompatActivity() {
             b.btnRetryMap.text = "정상 모드로 다시 시작"
         } else {
             setupMap(savedInstanceState)
+        }
+
+        // v1.2.3: 설정(기본 ON)에 따라 앱 시작 시 Gen5W 스타일 홈 화면을 먼저 보여 줍니다.
+        // 지도는 그대로 뒤에서 초기화되므로 전환은 즉시(뷰 레이어 교체)입니다.
+        if (prefs.homeOnStart && savedInstanceState == null) {
+            b.root.post {
+                if (!isFinishing && !isDestroyed && !navigationActive) showHomeOverlay()
+            }
         }
     }
 
@@ -482,7 +535,7 @@ class MainActivity : AppCompatActivity() {
                 b.btn3D.text = if (is3D) "3D" else "2D"
                 if (!navigationActive) map?.animateCamera(CameraUpdateFactory.tiltTo(if (is3D) 52.0 else 0.0))
             }
-            if (prefs.nightMode != styleIsNight || prefs.navMapStyle != navStylePref) {
+            if (prefs.nightMode != styleIsNight || prefs.navMapStyle != navStylePref || prefs.showRoadLabels != roadLabelsPref) {
                 loadStyle()
             }
             if (prefs.safetyAlerts != safetyAlertsPref) {
@@ -499,6 +552,11 @@ class MainActivity : AppCompatActivity() {
             }
             if (prefs.wakeEnabled) ensureWakeService()
             startClockTicker()
+            if (homeVisible) {
+                updateHomeClock()
+                startHomeClockTicker()
+                refreshHomeWeather()
+            }
         } catch (_: Throwable) {
         }
     }
@@ -506,6 +564,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         try {
             clockJob?.cancel()
+            homeClockJob?.cancel()
         } catch (_: Throwable) {
         }
         mapView?.let { mv ->
@@ -543,6 +602,12 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {
         }
         simulationEngine = null
+        try {
+            homeClockJob?.cancel()
+            weatherJob?.cancel()
+            highwayJob?.cancel()
+        } catch (_: Throwable) {
+        }
         if (::aria.isInitialized) {
             try {
                 aria.destroy()
@@ -657,6 +722,10 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(12) + bars.bottom
                 marginEnd = dp(12) + bars.right
             }
+            try {
+                b.homeContent.setPadding(dp(20), dp(16) + bars.top, dp(20), dp(16) + bars.bottom)
+            } catch (_: Throwable) {
+            }
             insets
         }
         ViewCompat.requestApplyInsets(b.root)
@@ -698,6 +767,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    homeVisible -> hideHomeOverlay()
                     searchPanelOpen -> closeSearchPanel()
                     navigationActive -> confirmStopNavigation()
                     else -> {
@@ -803,8 +873,10 @@ class MainActivity : AppCompatActivity() {
                     b.mapLoadingBanner.visibility = View.GONE
                     b.mapErrorBanner.visibility = View.GONE
                     // v1.2.0: 내비게이션 전용 지도 색상/도로 위계 + 한글 지명 우선 (모두 내부 try/catch)
-                    MapStyleStyler.apply(style, styleIsNight, prefs.navMapStyle)
+                    // v1.2.3: 도로 시인성 강화 + 도로명 라벨은 설정값(기본 OFF)에 따라 숨김/표시
+                    MapStyleStyler.apply(style, styleIsNight, prefs.navMapStyle, prefs.showRoadLabels)
                     navStylePref = prefs.navMapStyle
+                    roadLabelsPref = prefs.showRoadLabels
                     setupRouteLayers(style)
                     updateRouteLayers()
                     refreshMarkers()
@@ -894,7 +966,52 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+        // v1.2.3: 활성 블루 경로선 위에 은은한 흰색 진행 방향 셰브론 (모두 try/catch 보호)
+        try {
+            addRouteArrowLayer(style)
+        } catch (_: Throwable) {
+        }
     }
+
+    /**
+     * MapLibre SymbolLayer(line 배치)로 경로선을 따라 흐르는 진행 방향 화살표를 그립니다.
+     * 아이콘은 +x(오른쪽) 방향 셰브론이므로 icon-rotation-alignment=map에서 선 방향과 정렬됩니다.
+     */
+    private fun addRouteArrowLayer(style: Style) {
+        try {
+            if (style.getImage(ROUTE_ARROW_IMAGE) == null) {
+                val drawable = ContextCompat.getDrawable(this, R.drawable.ic_route_chevron) ?: return
+                val px = dp(24)
+                val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+                val c = Canvas(bmp)
+                drawable.setBounds(0, 0, px, px)
+                drawable.draw(c)
+                style.addImage(ROUTE_ARROW_IMAGE, bmp)
+            }
+            if (style.getLayer(ROUTE_ARROW_LAYER) != null) return
+            val layer = SymbolLayer(ROUTE_ARROW_LAYER, ROUTE_SOURCE).withProperties(
+                symbolPlacement("line"),
+                symbolSpacing(86f),
+                iconImage(ROUTE_ARROW_IMAGE),
+                iconRotationAlignment("map"),
+                iconSize(zoomIconSize(11 to 0.6, 14 to 0.78, 17 to 0.95, 19 to 1.05)),
+                iconOpacity(0.88f),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true)
+            )
+            style.addLayer(layer)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun zoomIconSize(vararg stops: Pair<Number, Number>): org.maplibre.android.style.expressions.Expression =
+        org.maplibre.android.style.expressions.Expression.interpolate(
+            org.maplibre.android.style.expressions.Expression.exponential(1.3),
+            org.maplibre.android.style.expressions.Expression.zoom(),
+            *stops.map {
+                org.maplibre.android.style.expressions.Expression.stop(it.first, it.second)
+            }.toTypedArray()
+        )
 
     /** 줌 레벨별 선 두께 보간식 (저줌 얇게 → 고줌 굵게). */
     private fun zoomWidth(vararg stops: Pair<Number, Number>): org.maplibre.android.style.expressions.Expression =
@@ -954,7 +1071,7 @@ class MainActivity : AppCompatActivity() {
 
         currentLat?.let { lat ->
             currentLon?.let { lon ->
-                val icon = if (navigationActive) headingIconFor(currentHeading) else iconFor(R.drawable.ic_marker_location, 44)
+                val icon = if (navigationActive) headingIconFor(currentHeading) else iconFor(R.drawable.ic_marker_location, 48)
                 currentLocationMarker = m.addMarker(
                     MarkerOptions()
                         .position(LatLng(lat, lon))
@@ -1006,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
         val key = -100000 - bucket
         return iconCache.getOrPut(key) {
             val drawable = ContextCompat.getDrawable(this, R.drawable.ic_marker_location)!!
-            val px = dp(44)
+            val px = dp(54)
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.rotate(bucket.toFloat(), px / 2f, px / 2f)
@@ -1336,9 +1453,38 @@ class MainActivity : AppCompatActivity() {
             if (activeCategory != category) return@launch
             b.searchProgress.visibility = View.GONE
             result.onSuccess { list ->
-                currentResults = list
-                searchAdapter.submit(list)
-                b.searchStatusText.text = "주변 ${category.label} ${list.size}곳 · 가까운 순"
+                // v1.2.3: 주유소 검색 + 오피넷 실시간 유가(키가 있을 때만 실제 가격 표시, 없으면 솔직 안내)
+                var enriched = list
+                var status = "주변 ${category.label} ${list.size}곳 · 가까운 순"
+                if (category == NearbyCategory.FUEL) {
+                    val opinetKey = try {
+                        prefs.opinetApiKey
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    if (opinetKey.isBlank()) {
+                        status += "\n오피넷 API 키를 설정에 입력하면 실시간 유가가 표시됩니다"
+                    } else {
+                        val priceResult = try {
+                            fuelPriceRepository.fetchNearby(center.lat, center.lon, opinetKey)
+                        } catch (t: Throwable) {
+                            Result.failure(t)
+                        }
+                        if (activeCategory != category) return@launch
+                        priceResult.onSuccess { stations ->
+                            enriched = FuelPriceRepository.attachPrices(list, stations)
+                            val matched = enriched.count { it.extra.isNotBlank() }
+                            status += if (matched > 0) "\n오피넷 실시간 유가: ${stations.size}곳 조회 · ${matched}곳 가격 표시"
+                            else "\n오피넷 ${stations.size}곳 조회 · 카드와 일치하는 주유소 이름 없음"
+                        }.onFailure { err ->
+                            status += "\n오피넷 유가 조회 실패: ${err.message ?: "네트워크 오류"}"
+                        }
+                    }
+                }
+                if (activeCategory != category) return@launch
+                currentResults = enriched
+                searchAdapter.submit(enriched)
+                b.searchStatusText.text = status
             }.onFailure { error ->
                 searchAdapter.submit(emptyList())
                 b.searchStatusText.text = "주변 ${category.label} 검색 실패: ${error.message ?: "네트워크 오류"}"
@@ -1449,6 +1595,11 @@ class MainActivity : AppCompatActivity() {
         b.previewOrigin.text = "출발: $originLabel"
         b.previewSummary.text = "실제 도로 경로를 계산하는 중…"
         b.previewDetail.text = destination.address
+        try {
+            b.previewSourceBadge.visibility = View.GONE
+            b.previewNoticeText.visibility = View.GONE
+        } catch (_: Throwable) {
+        }
         b.alternativeContainer.removeAllViews()
     }
 
@@ -1513,11 +1664,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun runRouteRequest(origin: Pt, destination: Place, isReroute: Boolean) {
         lifecycleScope.launch {
-            val result = routeRepository.fetchRoutes(origin, destination.toPt())
-            result.onSuccess { list ->
+            // v1.2.3: 설정된 카카오/TMAP 키가 있으면 실시간 한국형 API 우선, 없거나 실패하면 OSRM 자동 폴백
+            val result = koreanRouteRepository.fetchRoutes(origin, destination.toPt(), prefs)
+            result.onSuccess { fetched ->
+                val list = fetched.options
                 routeLoading = false
                 rerouting = false
                 routes = list
+                routeSource = fetched.source
+                routeNotice = fetched.notice
                 selectedRouteIndex = 0
                 selectedDestination = destination
                 selectedOrigin = origin
@@ -1525,6 +1680,7 @@ class MainActivity : AppCompatActivity() {
                 updateRouteLayers()
                 refreshMarkers()
                 loadSafetyPoints(selectedRoute)
+                loadHighwayItems(selectedRoute)
                 if (isReroute && navigationActive && !simulationMode) {
                     speaker.speak("새 경로로 다시 안내합니다.", force = true)
                     val step = selectedRoute?.nextStep(0.0)
@@ -1560,34 +1716,74 @@ class MainActivity : AppCompatActivity() {
         b.routePreviewCard.visibility = if (navigationActive) View.GONE else View.VISIBLE
         b.previewDestination.text = dest.name
         b.previewOrigin.text = "출발: $originLabel"
-        b.previewSummary.text = "${route.summary} · ${GeoMath.formatDuration(route.durationSeconds)} · ${GeoMath.formatDistance(route.distanceMeters)}"
+        b.previewSummary.text = "${route.kind.label} · ${GeoMath.formatDuration(route.durationSeconds)} · ${GeoMath.formatDistance(route.distanceMeters)}"
         val first = route.steps.drop(1).firstOrNull { it.kind != ManeuverKind.ARRIVE } ?: route.steps.lastOrNull()
         b.previewDetail.text = "첫 안내: ${first?.instruction ?: "경로를 따라 이동"}"
+        try {
+            if (routeSource.isNotBlank()) {
+                b.previewSourceBadge.text = routeSource
+                b.previewSourceBadge.visibility = View.VISIBLE
+            } else {
+                b.previewSourceBadge.visibility = View.GONE
+            }
+            val notice = routeNotice
+            if (!notice.isNullOrBlank()) {
+                b.previewNoticeText.text = notice
+                b.previewNoticeText.visibility = View.VISIBLE
+            } else {
+                b.previewNoticeText.visibility = View.GONE
+            }
+        } catch (_: Throwable) {
+        }
+        // v1.2.3: 경로 옵션 4종 카드 [아리아추천, 고속도로 우선, 최단거리, 무료도로]
         b.alternativeContainer.removeAllViews()
         routes.forEachIndexed { index, option ->
-            val selected = index == selectedRouteIndex
-            val viaLine = option.via.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""
-            val view = TextView(this).apply {
-                text = "${option.summary}\n${GeoMath.formatDuration(option.durationSeconds)} · ${GeoMath.formatDistance(option.distanceMeters)}$viaLine"
-                textSize = 12f
-                gravity = Gravity.START
-                maxLines = 3
-                minWidth = dp(132)
-                setLineSpacing(dp(2).toFloat(), 1.04f)
-                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(ContextCompat.getColor(this@MainActivity, if (selected) R.color.start_blue else R.color.text_primary))
-                setBackgroundResource(if (selected) R.drawable.bg_alt_selected else R.drawable.bg_alt_normal)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    if (!navigationActive) selectRoute(index)
-                }
+            val card = makeRouteCard(option, index == selectedRouteIndex) {
+                if (!navigationActive) selectRoute(index)
             }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val lp = LinearLayout.LayoutParams(dp(152), ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.marginEnd = dp(6)
-            b.alternativeContainer.addView(view, lp)
+            b.alternativeContainer.addView(card, lp)
         }
+    }
+
+    /** 경로 옵션 카드 1장: 옵션명 · 소요 시간 · 거리 · 경유 도로 · 하이패스/통행료 · 출처 */
+    private fun makeRouteCard(option: RouteOption, selected: Boolean, onClick: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(10))
+            minimumHeight = dp(118)
+            setBackgroundResource(if (selected) R.drawable.bg_alt_selected else R.drawable.bg_alt_normal)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        fun addLine(text: String, size: Float, colorRes: Int, bold: Boolean = false, topDp: Int = 0, lines: Int = 1) {
+            val tv = TextView(this).apply {
+                this.text = text
+                textSize = size
+                setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
+                if (bold) setTypeface(null, Typeface.BOLD)
+                setLineSpacing(dp(1).toFloat(), 1.03f)
+                maxLines = lines
+                if (lines > 1 || text.length > 14) ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(topDp)
+            card.addView(tv, lp)
+        }
+        addLine(option.kind.label, 11.5f, if (selected) R.color.start_blue else R.color.text_secondary, bold = true)
+        addLine(GeoMath.formatDuration(option.durationSeconds), 16f, R.color.text_primary, bold = true, topDp = 3)
+        addLine(GeoMath.formatDistance(option.distanceMeters), 12f, R.color.text_primary)
+        addLine(option.via.ifBlank { "경유 도로 정보 없음" }, 10.5f, R.color.text_muted, topDp = 2, lines = 2)
+        val tollColor = when {
+            option.tollWon == null -> R.color.text_muted
+            option.tollWon <= 0 -> R.color.emerald_600
+            else -> R.color.start_blue
+        }
+        addLine(RouteRepository.formatToll(option.tollWon), 11.5f, tollColor, bold = true, topDp = 4)
+        addLine("출처 ${option.source}", 9.5f, R.color.text_muted, topDp = 3)
+        return card
     }
 
     private fun selectRoute(index: Int) {
@@ -1597,6 +1793,7 @@ class MainActivity : AppCompatActivity() {
         updatePreviewCard()
         fitSelectedRoute()
         val route = routes[index]
+        loadHighwayItems(route)
         speaker.speak("${route.summary}, ${GeoMath.formatDuration(route.durationSeconds)} 경로를 선택했습니다.", force = true)
     }
 
@@ -1759,6 +1956,10 @@ class MainActivity : AppCompatActivity() {
         b.navEtaText.text = GeoMath.formatEta(state.remainingSeconds)
         b.navProgress.progress = (state.progress * 1000f).roundToInt().coerceIn(0, 1000)
         if (simulationEngine?.isPaused != true) b.guidanceMode.text = "모의주행 ${state.multiplier}x"
+
+        // v1.2.3: 고속 모드 타임라인 — 지나간 IC/JC/휴게소 자동 제거·남은 거리 갱신
+        highwayCurrentAlong = state.alongMeters
+        renderHighwayPanel(state.alongMeters)
 
         val step = state.nextStep
         updateGuidance(step, state.nextStepDistanceMeters, dest.name, nextAfter(selectedRoute, step))
@@ -1998,6 +2199,8 @@ class MainActivity : AppCompatActivity() {
         b.navEtaText.text = GeoMath.formatEta(remainingSeconds)
         b.navProgress.progress = if (total > 0.0) ((along / total) * 1000.0).roundToInt().coerceIn(0, 1000) else 0
         b.guidanceMode.text = "실제주행"
+        highwayCurrentAlong = along
+        renderHighwayPanel(along)
 
         val step = route.nextStep(along)
         val stepDist = if (step != null) (step.alongStartMeters - along).coerceAtLeast(0.0) else remainingMeters
@@ -2043,7 +2246,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateLocationMarkerOnly(lat: Double, lon: Double, headingDeg: Float? = null) {
         val m = map ?: return
         val icon = if (headingDeg != null && navigationActive) headingIconFor(headingDeg)
-        else iconFor(R.drawable.ic_marker_location, 48)
+        else iconFor(R.drawable.ic_marker_location, 54)
         val marker = currentLocationMarker
         if (marker == null) {
             currentLocationMarker = m.addMarker(
@@ -2083,8 +2286,17 @@ class MainActivity : AppCompatActivity() {
             b.navProgress.progress = 0
             b.speedLimitText.text = "--"
             b.safetyBanner.visibility = View.GONE
+            b.btnHighwayToggle.visibility = View.VISIBLE
+            b.btnHighwayToggle.text = "고속 모드"
+            b.btnHighwayToggle.setBackgroundResource(R.drawable.bg_filter_chip)
+            b.highwayPanel.visibility = View.GONE
         } catch (_: Throwable) {
         }
+        highwayMode = false
+        highwayRestOnly = false
+        highwayCurrentAlong = 0.0
+        highwayLastRenderKey = ""
+        updateHighwayFilterUi()
         currentSpeedLimit = null
         lastSpeedLimitAt = 0L
         alertedSafetyKeys.clear()
@@ -2108,8 +2320,11 @@ class MainActivity : AppCompatActivity() {
             b.topContainer.visibility = View.VISIBLE
             b.quickScroll.visibility = View.VISIBLE
             b.guidanceNextBar.visibility = View.GONE
+            b.btnHighwayToggle.visibility = View.GONE
+            b.highwayPanel.visibility = View.GONE
         } catch (_: Throwable) {
         }
+        highwayMode = false
         hideSafetyBanner()
         applyNavigationPadding(false)
     }
@@ -2741,6 +2956,302 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- v1.2.3: Gen5W Home / Highway / Weather
+
+    private fun setupHome() {
+        b.btnOpenHome.setOnClickListener { showHomeOverlay() }
+        b.btnHomeClose.setOnClickListener { hideHomeOverlay() }
+        b.tileNavigation.setOnClickListener { hideHomeOverlay() }
+        b.tileSearch.setOnClickListener {
+            hideHomeOverlay()
+            openSearchPanel()
+        }
+        b.tileFavorites.setOnClickListener {
+            hideHomeOverlay()
+            showFavoritesList()
+        }
+        b.tileRecent.setOnClickListener {
+            hideHomeOverlay()
+            showRecentList()
+        }
+        b.tileAria.setOnClickListener {
+            hideHomeOverlay()
+            startAriaListening()
+        }
+        b.tileOffline.setOnClickListener {
+            hideHomeOverlay()
+            try {
+                startActivity(Intent(this, OfflineMapActivity::class.java))
+            } catch (t: Throwable) {
+                toast("오프라인 지도를 열지 못했습니다: ${t.javaClass.simpleName}")
+            }
+        }
+        b.tileSettings.setOnClickListener { openSettingsSafely() }
+        b.btnHighwayToggle.setOnClickListener { setHighwayMode(!highwayMode) }
+        b.btnHighwayFilter.setOnClickListener {
+            highwayRestOnly = !highwayRestOnly
+            updateHighwayFilterUi()
+            renderHighwayPanel(highwayCurrentAlong, force = true)
+        }
+        updateHighwayFilterUi()
+    }
+
+    /** v1.2.3: MapView 재생성 없이 뷰 레이어만 교체해 0.1초 안에 홈 화면을 보여 줍니다. */
+    private fun showHomeOverlay() {
+        if (!::b.isInitialized || homeVisible) return
+        try {
+            if (navigationActive) return
+            if (searchPanelOpen) closeSearchPanel()
+            homeVisible = true
+            b.homeOverlay.visibility = View.VISIBLE
+            b.homeOverlay.alpha = 0f
+            b.homeOverlay.animate().alpha(1f).setDuration(160L).start()
+            try {
+                b.mapContainer.visibility = View.INVISIBLE
+            } catch (_: Throwable) {
+            }
+            updateHomeClock()
+            startHomeClockTicker()
+            refreshHomeWeather()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun hideHomeOverlay() {
+        if (!::b.isInitialized || !homeVisible) return
+        homeVisible = false
+        try {
+            b.homeOverlay.animate().cancel()
+            b.homeOverlay.visibility = View.GONE
+        } catch (_: Throwable) {
+        }
+        try {
+            b.mapContainer.visibility = View.VISIBLE
+        } catch (_: Throwable) {
+        }
+        try {
+            homeClockJob?.cancel()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateHomeClock() {
+        try {
+            val cal = java.util.Calendar.getInstance()
+            val hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            val ampm = if (hour24 < 12) "AM" else "PM"
+            val h12 = (hour24 % 12).let { if (it == 0) 12 else it }
+            val minute = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.MINUTE))
+            b.homeClockText.text = "$h12:$minute $ampm"
+            val days = arrayOf("일", "월", "화", "수", "목", "금", "토")
+            val dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+            b.homeDateText.text = "${cal.get(java.util.Calendar.MONTH) + 1}월 ${cal.get(java.util.Calendar.DAY_OF_MONTH)}일 (${days[dow]})"
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun startHomeClockTicker() {
+        try {
+            homeClockJob?.cancel()
+            homeClockJob = lifecycleScope.launch {
+                while (isActive) {
+                    if (!homeVisible) break
+                    updateHomeClock()
+                    delay(1000)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 현재 위치 → 마지막 저장 위치 → 기본 화성시청 순서로 날씨 조회 지점을 정합니다. */
+    private fun homeWeatherLocation(): Pt {
+        val lat = currentLat
+        val lon = currentLon
+        if (lat != null && lon != null) return Pt(lat, lon)
+        val lastLat = prefs.lastLat
+        val lastLon = prefs.lastLon
+        if (lastLat != null && lastLon != null) return Pt(lastLat, lastLon)
+        return Pt(37.19909, 126.83097)
+    }
+
+    private fun refreshHomeWeather() {
+        if (!::b.isInitialized) return
+        val loc = homeWeatherLocation()
+        val cached = weatherCache
+        val fresh = cached != null && System.currentTimeMillis() - weatherCacheAt < 10 * 60 * 1000L &&
+            GeoMath.haversine(weatherCacheLat, weatherCacheLon, loc.lat, loc.lon) < 5000.0
+        if (fresh) {
+            cached?.let { renderHomeWeather(it) }
+            return
+        }
+        weatherJob?.cancel()
+        weatherJob = lifecycleScope.launch {
+            val result = try {
+                weatherRepository.fetchCurrent(loc.lat, loc.lon)
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (!isActive) return@launch
+            result.onSuccess { w ->
+                weatherCache = w
+                weatherCacheAt = System.currentTimeMillis()
+                weatherCacheLat = loc.lat
+                weatherCacheLon = loc.lon
+                renderHomeWeather(w)
+            }.onFailure {
+                if (weatherCache == null) {
+                    try {
+                        b.homeWeatherText.text = "--°C"
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderHomeWeather(w: WeatherNow) {
+        try {
+            b.homeWeatherText.text = "${w.emoji} ${w.tempC.roundToInt()}°C ${w.label}"
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- v1.2.3: 고속도로 모드 타임라인 (IC / JC / 휴게소) ---
+
+    private fun loadHighwayItems(route: RouteOption?) {
+        highwayJob?.cancel()
+        highwayLastRenderKey = ""
+        if (route == null) {
+            highwayItems = emptyList()
+            highwayLoading = false
+            renderHighwayPanel(highwayCurrentAlong, force = true)
+            return
+        }
+        highwayItems = emptyList()
+        highwayLoading = true
+        renderHighwayPanel(highwayCurrentAlong, force = true)
+        highwayJob = lifecycleScope.launch {
+            val result = try {
+                highwayRepository.fetchAlongRoute(route)
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (!isActive) return@launch
+            result.onSuccess { list -> highwayItems = list }
+                .onFailure { highwayItems = emptyList() }
+            highwayLoading = false
+            renderHighwayPanel(highwayCurrentAlong, force = true)
+        }
+    }
+
+    private fun setHighwayMode(on: Boolean) {
+        highwayMode = on
+        try {
+            b.guidanceCard.visibility = if (on) View.GONE else if (navigationActive) View.VISIBLE else View.GONE
+            b.highwayPanel.visibility = if (on && navigationActive) View.VISIBLE else View.GONE
+            b.btnHighwayToggle.text = if (on) "일반 안내" else "고속 모드"
+            b.btnHighwayToggle.setBackgroundResource(if (on) R.drawable.bg_filter_chip_selected else R.drawable.bg_filter_chip)
+        } catch (_: Throwable) {
+        }
+        if (on) renderHighwayPanel(highwayCurrentAlong, force = true)
+    }
+
+    private fun updateHighwayFilterUi() {
+        try {
+            b.btnHighwayFilter.text = if (highwayRestOnly) "전체 보기" else "휴게소만 보기"
+            b.btnHighwayFilter.setBackgroundResource(if (highwayRestOnly) R.drawable.bg_filter_chip_selected else R.drawable.bg_filter_chip)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 현재 주행 거리 기준으로 남은 IC/JC/휴게소를 다시 그립니다. 지나간 항목은 자동으로 빠집니다. */
+    private fun renderHighwayPanel(currentAlong: Double, force: Boolean = false) {
+        if (!::b.isInitialized) return
+        try {
+            if (!navigationActive || !highwayMode) return
+            val now = System.currentTimeMillis()
+            if (!force && now - highwayLastRenderAt < 450L) return
+            val upcoming = highwayItems
+                .filter { it.alongMeters > currentAlong + 15.0 }
+                .let { list -> if (highwayRestOnly) list.filter { it.type == HighwayType.SERVICE } else list }
+                .take(8)
+            val key = upcoming.joinToString("|") {
+                "${it.type}:${it.name}:${((it.alongMeters - currentAlong) / 100.0).toInt()}"
+            } + "|f$highwayRestOnly|h$highwayLoading"
+            if (!force && key == highwayLastRenderKey) return
+            highwayLastRenderKey = key
+            highwayLastRenderAt = now
+            val container = b.highwayListContainer
+            container.removeAllViews()
+            if (upcoming.isEmpty()) {
+                b.highwayEmptyText.visibility = View.VISIBLE
+                b.highwayEmptyText.text = when {
+                    highwayRestOnly && highwayItems.isNotEmpty() -> "앞쪽에 남은 휴게소가 없습니다."
+                    highwayItems.isEmpty() && highwayLoading -> "경로 주변 IC/휴게소 정보를 불러오는 중…"
+                    highwayItems.isEmpty() -> "경로 주변 IC/휴게소 정보를 불러오지 못했거나 없습니다."
+                    else -> "지나갈 남은 IC/휴게소가 없습니다."
+                }
+                return
+            }
+            b.highwayEmptyText.visibility = View.GONE
+            upcoming.forEach { item ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                val badgeText = when (item.type) {
+                    HighwayType.IC -> "IC"
+                    HighwayType.JC -> "JC"
+                    HighwayType.SERVICE -> "휴게소"
+                }
+                val badge = TextView(this).apply {
+                    text = badgeText
+                    textSize = if (item.type == HighwayType.SERVICE) 8.5f else 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setBackgroundResource(
+                        when (item.type) {
+                            HighwayType.IC -> R.drawable.bg_ic_badge
+                            HighwayType.JC -> R.drawable.bg_jc_badge
+                            HighwayType.SERVICE -> R.drawable.bg_service_badge
+                        }
+                    )
+                }
+                val badgeSize = if (item.type == HighwayType.SERVICE) dp(36) else dp(32)
+                row.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
+                val nameView = TextView(this).apply {
+                    text = item.name
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(9)
+                })
+                val remain = (item.alongMeters - currentAlong).coerceAtLeast(0.0)
+                val distText = if (remain >= 1000.0) String.format(Locale.US, "%.1f km", remain / 1000.0)
+                else "${((remain / 10.0).toInt() * 10).coerceAtLeast(10)} m"
+                val distView = TextView(this).apply {
+                    text = distText
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(0xFF8FC4FF.toInt())
+                    fontFeatureSettings = "tnum"
+                }
+                row.addView(distView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(8)
+                })
+                container.addView(row)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     // ---------------------------------------------------------------- Helpers
 
     private fun hasLocationPermission(): Boolean =
@@ -2795,5 +3306,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_CASING_LAYER = "aria-route-casing-layer"
         private const val ROUTE_ALT_LAYER = "aria-route-alt-layer"
         private const val ROUTE_ALT_CASING_LAYER = "aria-route-alt-casing-layer"
+        private const val ROUTE_ARROW_LAYER = "aria-route-arrow-layer"
+        private const val ROUTE_ARROW_IMAGE = "aria-route-arrow"
     }
 }

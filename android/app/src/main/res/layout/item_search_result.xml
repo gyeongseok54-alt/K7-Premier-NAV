@@ -50,6 +50,20 @@
             android:maxLines="2"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
+
+        <!-- v1.2.3: 오피넷 실시간 유가 등 실제 데이터 한 줄 (없으면 숨김) -->
+        <TextView
+            android:id="@+id/resultExtra"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:fontFamily="@font/paperlogy_extrabold"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/teal_600"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView
