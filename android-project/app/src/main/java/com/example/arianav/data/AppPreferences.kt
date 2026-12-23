@@ -1,0 +1,271 @@
+package com.example.arianav.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Small persistent store backed by SharedPreferences + JSON.
+ * Everything here is app-private; no account or cloud sync is involved.
+ */
+class AppPreferences(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // --- Home / Company -----------------------------------------------------
+    fun getHome(): SavedPlace? = readPlace(KEY_HOME)
+    fun setHome(place: SavedPlace) = writePlace(KEY_HOME, place)
+    fun clearHome() = prefs.edit().remove(KEY_HOME).apply()
+
+    fun getCompany(): SavedPlace? = readPlace(KEY_COMPANY)
+    fun setCompany(place: SavedPlace) = writePlace(KEY_COMPANY, place)
+    fun clearCompany() = prefs.edit().remove(KEY_COMPANY).apply()
+
+    private fun readPlace(key: String): SavedPlace? {
+        val raw = prefs.getString(key, null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            SavedPlace(
+                name = o.optString("name"),
+                address = o.optString("address"),
+                lat = o.optDouble("lat"),
+                lon = o.optDouble("lon")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writePlace(key: String, place: SavedPlace) {
+        val o = JSONObject()
+            .put("name", place.name)
+            .put("address", place.address)
+            .put("lat", place.lat)
+            .put("lon", place.lon)
+        prefs.edit().putString(key, o.toString()).apply()
+    }
+
+    // --- Favorites ----------------------------------------------------------
+    fun getFavorites(): MutableList<SavedPlace> {
+        val raw = prefs.getString(KEY_FAVORITES, "[]") ?: "[]"
+        val out = mutableListOf<SavedPlace>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    SavedPlace(
+                        o.optString("name"),
+                        o.optString("address"),
+                        o.optDouble("lat"),
+                        o.optDouble("lon")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    fun saveFavorites(list: List<SavedPlace>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(
+                JSONObject()
+                    .put("name", it.name)
+                    .put("address", it.address)
+                    .put("lat", it.lat)
+                    .put("lon", it.lon)
+            )
+        }
+        prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
+    }
+
+    fun isFavorite(place: Place): Boolean =
+        getFavorites().any { it.key() == place.key() || (it.name == place.name && it.address == place.address) }
+
+    /** Adds or removes the place. Returns true when it is now a favorite. */
+    @Synchronized
+    fun toggleFavorite(place: Place): Boolean {
+        val list = getFavorites()
+        val idx = list.indexOfFirst {
+            it.key() == place.key() || (it.name == place.name && it.address == place.address)
+        }
+        return if (idx >= 0) {
+            list.removeAt(idx)
+            saveFavorites(list)
+            false
+        } else {
+            list.add(0, SavedPlace(place.name, place.address, place.lat, place.lon))
+            if (list.size > MAX_FAVORITES) {
+                while (list.size > MAX_FAVORITES) list.removeAt(list.lastIndex)
+            }
+            saveFavorites(list)
+            true
+        }
+    }
+
+    fun removeFavorite(item: SavedPlace) {
+        val list = getFavorites()
+        list.removeAll { it.key() == item.key() && it.name == item.name }
+        saveFavorites(list)
+    }
+
+    // --- Recent destinations / searches ------------------------------------
+    fun getRecents(): MutableList<RecentItem> {
+        val raw = prefs.getString(KEY_RECENTS, "[]") ?: "[]"
+        val out = mutableListOf<RecentItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val lat = if (o.has("lat") && !o.isNull("lat")) o.optDouble("lat") else null
+                val lon = if (o.has("lon") && !o.isNull("lon")) o.optDouble("lon") else null
+                out.add(
+                    RecentItem(
+                        title = o.optString("title"),
+                        address = o.optString("address"),
+                        lat = lat,
+                        lon = lon,
+                        query = o.optString("query"),
+                        timestamp = o.optLong("timestamp", 0L)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    @Synchronized
+    fun addRecent(place: Place) {
+        val list = getRecents()
+        list.removeAll {
+            (it.lat != null && it.lon != null &&
+                "%.5f,%.5f".format(it.lat, it.lon) == place.key()) ||
+                (it.title == place.name && it.address == place.address)
+        }
+        list.add(
+            0,
+            RecentItem(
+                title = place.name,
+                address = place.address,
+                lat = place.lat,
+                lon = place.lon,
+                query = place.name,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        trimAndSave(list)
+    }
+
+    @Synchronized
+    fun addRecentQuery(query: String) {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        val list = getRecents()
+        list.removeAll { it.lat == null && it.query.equals(text, ignoreCase = true) }
+        list.add(
+            0,
+            RecentItem(
+                title = text,
+                address = "",
+                lat = null,
+                lon = null,
+                query = text,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        trimAndSave(list)
+    }
+
+    private fun trimAndSave(list: MutableList<RecentItem>) {
+        while (list.size > MAX_RECENTS) list.removeAt(list.lastIndex)
+        val arr = JSONArray()
+        list.forEach {
+            val o = JSONObject()
+                .put("title", it.title)
+                .put("address", it.address)
+                .put("query", it.query)
+                .put("timestamp", it.timestamp)
+            if (it.lat != null) o.put("lat", it.lat)
+            if (it.lon != null) o.put("lon", it.lon)
+            arr.put(o)
+        }
+        prefs.edit().putString(KEY_RECENTS, arr.toString()).apply()
+    }
+
+    fun clearRecents() = prefs.edit().remove(KEY_RECENTS).apply()
+
+    // --- Settings -----------------------------------------------------------
+    var voiceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VOICE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_VOICE_ENABLED, value).apply()
+
+    /** Guidance volume, 0..100. */
+    var voiceVolume: Int
+        get() = prefs.getInt(KEY_VOICE_VOLUME, 85).coerceIn(0, 100)
+        set(value) = prefs.edit().putInt(KEY_VOICE_VOLUME, value.coerceIn(0, 100)).apply()
+
+    var wakeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_WAKE_ENABLED, value).apply()
+
+    var use3D: Boolean
+        get() = prefs.getBoolean(KEY_USE_3D, true)
+        set(value) = prefs.edit().putBoolean(KEY_USE_3D, value).apply()
+
+    var nightMode: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_NIGHT_MODE, value).apply()
+
+    var mapZoom: Int
+        get() = prefs.getInt(KEY_MAP_ZOOM, 15).coerceIn(10, 19)
+        set(value) = prefs.edit().putInt(KEY_MAP_ZOOM, value.coerceIn(10, 19)).apply()
+
+    var drivingMode: String
+        get() = prefs.getString(KEY_DRIVING_MODE, "simulation") ?: "simulation"
+        set(value) = prefs.edit().putString(KEY_DRIVING_MODE, value).apply()
+
+    var lastLat: Double?
+        get() = if (prefs.contains(KEY_LAST_LAT)) prefs.getFloat(KEY_LAST_LAT, 0f).toDouble() else null
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_LAST_LAT).apply()
+            else prefs.edit().putFloat(KEY_LAST_LAT, value.toFloat()).apply()
+        }
+
+    var lastLon: Double?
+        get() = if (prefs.contains(KEY_LAST_LON)) prefs.getFloat(KEY_LAST_LON, 0f).toDouble() else null
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_LAST_LON).apply()
+            else prefs.edit().putFloat(KEY_LAST_LON, value.toFloat()).apply()
+        }
+
+    fun saveLastPosition(lat: Double, lon: Double) {
+        prefs.edit()
+            .putFloat(KEY_LAST_LAT, lat.toFloat())
+            .putFloat(KEY_LAST_LON, lon.toFloat())
+            .apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "aria_nav_prefs"
+        private const val KEY_HOME = "home_place"
+        private const val KEY_COMPANY = "company_place"
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_RECENTS = "recents"
+        private const val KEY_VOICE_ENABLED = "voice_enabled"
+        private const val KEY_VOICE_VOLUME = "voice_volume"
+        private const val KEY_WAKE_ENABLED = "wake_enabled"
+        private const val KEY_USE_3D = "use_3d"
+        private const val KEY_NIGHT_MODE = "night_mode"
+        private const val KEY_MAP_ZOOM = "map_zoom"
+        private const val KEY_DRIVING_MODE = "driving_mode"
+        private const val KEY_LAST_LAT = "last_lat"
+        private const val KEY_LAST_LON = "last_lon"
+        const val MAX_RECENTS = 30
+        const val MAX_FAVORITES = 50
+    }
+}

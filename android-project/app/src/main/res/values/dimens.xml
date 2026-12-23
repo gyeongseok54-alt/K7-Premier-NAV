@@ -1,0 +1,7 @@
+<resources>
+    <dimen name="screen_margin">14dp</dimen>
+    <dimen name="card_radius">18dp</dimen>
+    <dimen name="search_panel_width">420dp</dimen>
+    <dimen name="control_size">46dp</dimen>
+    <dimen name="hud_bottom_height">96dp</dimen>
+</resources>

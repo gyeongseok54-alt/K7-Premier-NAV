@@ -1,0 +1,127 @@
+# 아리아 내비게이션 (ARIA NAV) — Android 1.0.0
+
+삼성 갤럭시 탭 S6 Lite(**SM-P610, RAM 4GB, 1280×800 가로**)에서 실제 설치·실행할 수 있도록 다시 만든 한국형 안드로이드 내비게이션 앱입니다. 기존 `AriaNav_Android_Project.zip`의 빈 보라색 지도 문제를 없애고, 검색·실제 도로 경로·턴바이턴·모의주행·실제 GPS 주행·아리아 음성 명령·오프라인 지도까지 하나의 앱으로 연결했습니다.
+
+- 패키지명: `com.example.arianav` (기존 설치본과 호환되는 패키지명 유지)
+- 버전: `versionCode 2`, `versionName 1.0.0`
+- SDK: `minSdk 26`, `targetSdk 35`, `compileSdk 35`
+- 툴체인: JDK 17, Kotlin 2.0.21, Gradle 8.9, AGP 8.7.3
+- UI: Compose 대신 **ViewBinding + XML** (4GB RAM 태블릿에서 메모리·초기화 부담 최소화)
+- 지도: **MapLibre GL Android 11.8.0**
+
+## 1. 기존 프로젝트에서 고친 점
+
+| 문제 | 수정 내용 |
+|---|---|
+| 서울 확대 시 도로·지명 없이 단색 배경만 나옴 | 저줌 세계 윤곽선 전용 `demotiles.maplibre.org`를 제거하고 OpenFreeMap **Liberty** 벡터 스타일 적용. 야간은 HTTP 200을 확인한 CARTO **Dark Matter** 사용 |
+| 지도 오류·로딩 상태 없음 | 상단 로딩 배너, `MapView.addOnDidFailLoadingMapListener` 기반 오류 배너 + **재시도** 버튼, `ACCESS_NETWORK_STATE` 권한 추가 |
+| 빌드 워크플로가 Gradle 파일을 `cat >>`로 덧붙임 | `.github/workflows/build-apk.yml`이 `android-project/`를 그대로 빌드. Gradle 파일 변조 없음 |
+| `MainActivity.kt` 192줄 단일 파일 | `data / util / nav / voice / service / offline / ui` 모듈로 분리, 주요 기능 전부 구현 |
+| 모의주행이 서울시청 좌표에 고정 | 실제 OSRM 경로 좌표를 거리 보간으로 이동. 출발지는 GPS/지도 중심에서 결정되며 고정 데모 좌표 없음 |
+
+## 2. 구현된 기능
+
+1. **메인 지도 화면** — 풀블리드 MapLibre 지도, 탈출 없이 로딩/오류 배너, 출발·현재 위치·목적지 마커, 실제 도로 경로선과 대안 경로선, 2D/3D(50°) 전환, 나침반, 북쪽 고정, 확대/축소, 내 위치, 설정, 아리아 버튼. 검색 바·빠른 칩(집/회사/즐겨찾기/최근/주유소/주차장/음식점/카페/편의점)과 가로·세로 화면 회전 대응.
+2. **경로 미리보기·대안 경로** — OSRM 실제 도로 경로 최대 3개, 예상 시간·거리·첫 안내 표시, 대안 선택 시 파란색 강조와 지도 재맞춤.
+3. **목적지 검색** — Photon 전국 자동완성(한국 bbox, 현재 위치 편향), Nominatim 주소 보조, 280ms 디바운스, 초성 검색(`ㄱㄴㅇ` → 강남역 등)은 로컬 즐겨찾기·최근·주요 거점에 적용. 결과 별 버튼으로 즐겨찾기 추가/해제.
+4. **주변 장소** — Overpass API로 현재 위치(없으면 지도 중심) 반경 4km의 주유소·주차장·음식점·카페·편의점을 실제 조회하고 직선거리순 정렬. 실패 시 Photon 검색으로 대체.
+5. **주행 HUD** — 상단 회전 안내 카드(방향 아이콘·남은 거리·도로명·주행 모드), 하단 속도(km/h)·남은 거리·남은 시간·ETA·종료 버튼, 모의주행 일시정지/재개·배속(1x/2x/5x/10x).
+6. **모의주행** — `SimulationEngine`이 실제 경로 폴리라인을 따라 100ms 간격으로 보간 이동. 카메라 추적, 500m/200m/도착 음성 안내, 속도·남은 시간·ETA 갱신.
+7. **실제 GPS 주행** — `NavigationForegroundService` (`foregroundServiceType="location"`), FusedLocation 1초 업데이트, 알림/종료 액션. 폴리라인에서 60m 이상 벗어나면 15초 쿨다운으로 자동 재탐색하고 새 경로를 안내.
+8. **아리아 음성 비서** — 버튼 호출(`SpeechRecognizer`, `ko-KR`)로 집/회사 안내, 가까운 주유소·주차장·음식점·카페·편의점, “목적지 X 설정해줘/…로 안내”, 경로 안내 시작·종료, 확대·축소, 3D/2D, 모의주행 시작·종료, 현재 위치를 처리. `AriaWakeService`는 “아리아” 호출어 상시 듣기 포그라운드 마이크 서비스이며, 기기 제한 시에도 버튼 호출은 항상 동작합니다.
+9. **음성 안내** — `GuidanceSpeaker`가 한국어 TTS로 500m/200m/도착/재탐색/출발을 안내. 설정 볼륨(0~100%) 적용, 일반 2.2초·동일 안내 8초·단계별 쿨다운으로 반복 방지.
+10. **오프라인 지도** — MapLibre `OfflineManager`로 9개 권역(서울, 경기 남부·화성·수원, 경기 북부, 인천, 부산, 대전, 대구, 광주, 제주)을 바운딩 박스·줌 범위로 다운로드. 진행률·저장 용량·완료 상태 표시, 일시정지/계속, 삭제 지원. **오프라인 경로 탐색은 미구현**임을 화면과 문서에 명시.
+11. **설정 화면** — 음성 안내 ON/OFF, 볼륨, 아리아 상시 듣기(권한·배터리 안내), 기본 3D, 야간 지도, 기본 확대, 오프라인 지도 관리, 즐겨찾기 삭제, 최근 검색 삭제(최대 30건), 위치/마이크/알림 권한 상태, 앱 정보.
+12. **홈/회사 설정** — 검색 결과의 별을 누르면 즐겨찾기. 지도 화면의 **집/회사 칩을 길게 누르면** 등록 장소를 지우고 새 검색 결과를 저장할 수 있습니다. 처음 등록도 집/회사 칩을 눌러 검색 결과를 선택하면 됩니다.
+
+## 3. 프로젝트 구조
+
+```
+android-project/
+├─ .github/workflows/build-apk.yml   # GitHub Actions (직접 빌드 + Artifact)
+├─ build.gradle.kts / settings.gradle.kts / gradle.properties
+├─ gradlew / gradle/wrapper/         # Gradle 8.9 Wrapper
+└─ app/
+   ├─ build.gradle.kts
+   └─ src/main/
+      ├─ AndroidManifest.xml
+      ├─ java/com/example/arianav/
+      │  ├─ MainActivity.kt
+      │  ├─ data/ (Models, AppPreferences, SearchRepository, RouteRepository)
+      │  ├─ util/ (ChosungMatcher, GeoMath, ManeuverFormatter)
+      │  ├─ nav/SimulationEngine.kt
+      │  ├─ voice/ (AriaCommandParser, AriaAssistant, GuidanceSpeaker)
+      │  ├─ service/ (NavigationForegroundService, AriaWakeService, NavigationBus)
+      │  ├─ offline/OfflineMapManager.kt
+      │  └─ ui/ (SettingsActivity, OfflineMapActivity, SearchAdapter, OfflineRegionAdapter)
+      └─ res/ (XML 레이아웃, 벡터 아이콘, 다크/라이트 색상)
+```
+
+## 4. 빌드 검증 결과
+
+- **실제 로컬 빌드 성공**: JDK 17 + Android SDK 35 + Gradle 8.9 Wrapper로 `./gradlew assembleDebug` → `BUILD SUCCESSFUL`
+- **실제 APK 산출**: `app/build/outputs/apk/debug/app-debug.apk` (약 50 MB, 4개 ABI `arm64-v8a / armeabi-v7a / x86 / x86_64` 포함)
+- `aapt2 dump badging`: `package=com.example.arianav`, `minSdkVersion=26`, `targetSdkVersion=35`, `versionCode=2`, `versionName=1.0.0` 확인
+- **`lintDebug` 성공**: 오류 0건 (미사용 리소스·한국어 하드코딩 문자열·성능 권고 등 경고만 남음)
+- 이미지·문서용 파일 위치:
+  - `projects/aria-nav/AriaNav-debug.apk`
+  - `projects/aria-nav/AriaNav_Android_Project.zip`
+  - `projects/aria-nav/API_AND_OFFLINE.md`
+
+### 로컬 빌드 명령
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk   # platform android-35, build-tools 35.0.0
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+cd android-project
+./gradlew assembleDebug
+```
+
+이 작업 환경은 JVM의 `user.home`이 `?`로 해석되어 기본 디버그 키스토어를 찾지 못했으므로, 빌드 스크립트에 선택적 속성 `-PdebugKeystore=<keystore 경로>`를 추가했습니다. 지정하지 않으면 일반 Android Studio/GitHub Actions처럼 JDK가 만든 기본 디버그 키스토어를 사용합니다. GitHub 워크플로는 러너에서 임시 디버그 키스토어를 생성해 이 속성으로 전달합니다.
+
+## 5. 설치 방법 (SM-P610)
+
+1. 기존에 같은 패키지(`com.example.arianav`)의 예전 디버그 APK가 설치되어 있으면 서명이 달라 설치가 거절될 수 있습니다. 이 경우 먼저 제거합니다.
+   ```bash
+   adb uninstall com.example.arianav
+   adb install -r AriaNav-debug.apk
+   ```
+2. 태블릿에 APK를 복사해 설치하는 경우: 설정 → 보안/애플리케이션 → **출처를 알 수 없는 앱 설치** 허용 후 파일 관리자에서 `AriaNav-debug.apk` 실행. (이미지가 다른 태블릿은 USB 디버깅 후 `adb install -r` 권장)
+3. 첫 실행 후 지도가 보이면 준비 완료입니다. 인터넷이 필요한 시점은 지도 타일, 검색, 경로탐색, 오프라인 지도 다운로드입니다.
+
+### SM-P610 실행 체크리스트
+
+- [ ] 가로 화면에서 상단 검색 바/빠른 칩, 우측 2D·3D/나침반/확대/축소/내 위치/설정/아리아 버튼이 겹치지 않는지 확인
+- [ ] 지도가 로딩 배너 후 사라지고 서울 도심 확대 시 도로·건물·한글 지명이 보이는지 확인
+- [ ] 지도 로딩 실패 시 오류 배너의 **재시도** 버튼이 동작하는지 확인 (Wi‑Fi를 잠시 끄고 테스트)
+- [ ] 위치 권한 허용 후 **내 위치** 버튼으로 현재 위치 마커와 카메라 이동 확인
+- [ ] “강남역”, “ㄱㄴㅇ” 검색 → 결과 선택 → 실제 도로 파란 경로선과 대안 경로 표시 확인
+- [ ] **모의주행 시작** → 1x/2x/5x/10x, 일시정지/재개, 회전 안내 카드·음성·도착 후 종료 확인
+- [ ] **실제주행 시작** → GPS 켜짐·위치 권한·알림 권한 허용 → 상태 알림과 실시간 속도/남은 거리 확인
+- [ ] 볼륨 버튼·음성 안내 ON/OFF가 TTS에 반영되는지 확인
+- [ ] 마이크 버튼으로 “아리아, 가까운 주유소 찾아줘”, “집으로 안내”, “3D 전환” 테스트
+- [ ] 설정 → 아리아 상시 듣기 ON 시 마이크/알림 권한, 배터리 소모 안내 확인. 제조사 제한으로 실패해도 버튼 호출은 되는지 확인
+- [ ] 설정 → 오프라인 지도 관리에서 서울 등 권역 다운로드 진행률·저장 용량·삭제 확인 (Wi‑Fi 권장)
+- [ ] 앱을 회전(가로↔세로)해도 지도와 검색 패널이 깨지지 않는지 확인
+
+## 6. 아직 검증하지 못한 항목 (정직 고지)
+
+**이 환경에는 SM-P610이나 Android 에뮬레이터가 없어서 앱을 실제로 설치·실행하지 못했습니다.** 따라서 아래 항목은 빌드·컴파일·정적 분석만 통과했고 **실기기 확인이 필요합니다**.
+
+- MapLibre 지도 렌더링, Liberty/Dark Matter 스타일, 오프라인 타일 다운로드 실제 완료·오프라인 표시
+- 기기의 TTS 한국어 음성, SpeechRecognizer 한국어 인식, 상시 듣기 마이크 포그라운드 서비스
+- 실제 GPS 취득 정확도, 60m 이탈 감지·15초 재탐색, 속도 표시
+- Overpass/Nominatim/Photon/OSRM 공개 엔드포인트의 실사용 응답 속도·속도 제한·일시 차단
+- SM-P610 4GB RAM에서의 장시간 주행 메모리·발열·배터리
+- 가로/세로 회전 및 One UI의 백그라운드 제한 정책
+
+또한 기능적 한계:
+- 실시간 교통량·사고·공사·과속 단속/제한속도 데이터는 없습니다. OSRM 공개 데모 서버의 경로·시간은 교통을 반영하지 않습니다.
+- 오프라인 지도는 **표시용 타일**만 저장합니다. 오프라인 경로 탐색(OSRM/Valhalla 로컬 그래프)과 오프라인 검색은 포함되지 않았습니다.
+- 공개 지도/검색 API는 무료 공용 서비스라 이용약관과 호출 제한을 확인해야 하며, 상용 배포 전에는 자체 타일·라우팅 서버로 교체하는 것이 안전합니다.
+- AI 거대언어모델(LLM) API는 **연결하지 않았습니다.** 현재 아리아는 기기 내 규칙 파서로 동작합니다. 확장 방법은 `API_AND_OFFLINE.md`를 참고하세요.
+
+## 7. 문서
+
+- [API_AND_OFFLINE.md](API_AND_OFFLINE.md) — 사용한 무료 엔드포인트, 요청 조건, 권한, 오프라인 권역/줌 범위, 오프라인 경로 한계, AI API 확장 설계
